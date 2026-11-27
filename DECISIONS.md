@@ -119,6 +119,11 @@ Each decision: what, why, alternatives, why rejected. Never delete old entries �
 - **Why:** Torque runs a spool copy of the script (so `$0` is useless) and `PBS_O_WORKDIR` depends on where/how `qsub` was invoked (a site wrapper may alter it). Job 32978 proved that relying on it is fragile.
 - **Alternatives rejected:** hard-coding only the clone path (breaks if cloned elsewhere); `#PBS -d` (Torque-specific option to set the working dir, but still needs a hard-coded path and may be overridden by a wrapper).
 
+## D-015 (2026-11-28): Job scripts and lib_pair.sh are POSIX sh (after job 32981)
+- **Evidence:** job 32981 failed on process substitution with a bash-style error → the job shell is bash in POSIX/sh mode (🔵 inferred from the error text, not verified directly).
+- **Decision:** everything the job shell parses (`02/03 *.pbs`, `lib_pair.sh`) uses POSIX shell only. Bash is used only where it is invoked explicitly (`bash build.sh`, `pbsdsh ... /bin/bash -c`).
+- **Alternative not chosen:** adding `#PBS -S /bin/bash`. It may also work, but the student asked for syntax compatible with the available shell, and POSIX code works under either shell.
+
 ## Known differences from the paper (so far)
 | Aspect | Paper | Ours | Effect |
 |---|---|---|---|

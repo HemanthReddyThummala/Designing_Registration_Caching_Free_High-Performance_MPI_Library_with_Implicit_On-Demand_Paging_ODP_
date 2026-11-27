@@ -66,10 +66,10 @@ HELPER="$REPO_ROOT/cluster_scripts/lib_pair.sh"
 d "resolved repo   = $REPO_ROOT"
 d "pwd now         = $(pwd)"
 d "helper file     = $HELPER ($([ -f "$HELPER" ] && echo exists || echo MISSING))"
-# shellcheck source=lib_pair.sh
-source "$HELPER" || { d "ERROR: could not load $HELPER"; exit 1; }
+# POSIX "." instead of bash "source" (job shell runs in sh mode - job 32981)
+. "$HELPER" || { d "ERROR: could not load $HELPER"; exit 1; }
 pair_init verbs || exit 1
-exec > >(tee -a "$OUT/job_log.txt") 2>&1
+start_job_log                       # output also copied into $OUT/job_log.txt
 [ -n "$DIAG" ] && cat "$DIAG"       # repeat the path diagnostics inside job_log.txt
 REPS=3
 
@@ -125,10 +125,10 @@ done; done
 echo "===== Step 8: perftest cross-check (optional) ====="
 if command -v ib_send_lat >/dev/null; then
     ib_send_lat --help > "$OUT/perftest_help.txt" 2>&1
-    P=$(( 40000 + RANDOM % 9000 ))
+    next_port; P=$PORT
     run_pair_cmd perftest_send_lat_pin "ib_send_lat -d mlx5_0 -a -n 1000 -p $P" "ib_send_lat -d mlx5_0 -a -n 1000 -p $P %SERVER%"
     if grep -q -- '--odp' "$OUT/perftest_help.txt"; then
-        P=$(( P + 1 ))
+        next_port; P=$PORT
         run_pair_cmd perftest_send_lat_odp "ib_send_lat -d mlx5_0 -a -n 1000 --odp -p $P" "ib_send_lat -d mlx5_0 -a -n 1000 --odp -p $P %SERVER%"
     else
         echo "perftest has no --odp option"

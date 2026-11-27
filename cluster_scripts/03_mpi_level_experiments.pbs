@@ -58,10 +58,10 @@ HELPER="$REPO_ROOT/cluster_scripts/lib_pair.sh"
 d "resolved repo   = $REPO_ROOT"
 d "pwd now         = $(pwd)"
 d "helper file     = $HELPER ($([ -f "$HELPER" ] && echo exists || echo MISSING))"
-# shellcheck source=lib_pair.sh
-source "$HELPER" || { d "ERROR: could not load $HELPER"; exit 1; }
+# POSIX "." instead of bash "source" (job shell runs in sh mode - job 32981)
+. "$HELPER" || { d "ERROR: could not load $HELPER"; exit 1; }
 pair_init mpi || exit 1
-exec > >(tee -a "$OUT/job_log.txt") 2>&1
+start_job_log                       # output also copied into $OUT/job_log.txt
 [ -n "$DIAG" ] && cat "$DIAG"       # repeat the path diagnostics inside job_log.txt
 REPS=3
 

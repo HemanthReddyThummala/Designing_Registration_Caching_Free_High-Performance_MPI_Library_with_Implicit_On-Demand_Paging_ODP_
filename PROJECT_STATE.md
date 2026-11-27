@@ -90,5 +90,6 @@ qsub -v REPO_DIR=$PWD cluster_scripts/02_verbs_experiments.pbs
 (if already cloned: `cd` into that folder, `git pull`, then the `qsub -v ...` line), then send back `results/verbs_<JOBID>/job_log.txt`
 (if the job stops before creating the results folder, send the Torque output file `odp_verbs.o<JOBID>` instead).
 **Job 32978 failed before compilation** (helper script not found — working-directory problem, fixed in D-014; needs re-run)
+**Job 32981 failed in lib_pair.sh** (repository found OK; bash-only syntax rejected by the sh-mode job shell — fixed in D-015; needs re-run)
 (and `results/verbs_<JOBID>/bin/build.log` if the build failed).
 Programs are built per job into `results/<name>_<JOBID>/bin/` (no shared `bin/` any more).

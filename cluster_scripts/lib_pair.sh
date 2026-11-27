@@ -1,30 +1,34 @@
-#!/bin/bash
+#!/bin/sh
 #==============================================================================
-# lib_pair.sh - helpers used by the PBS jobs (sourced, never run directly).
+# lib_pair.sh - helpers used by the PBS jobs (sourced with ".", never run directly).
 #
 # Our benchmarks are two processes: a SERVER on node A and a CLIENT on node B
 # that connects to A over TCP (setup only) and then over InfiniBand.
 # Inside a Torque job:
-#   - node A = first node in $PBS_NODEFILE (the job script runs there),
+#   - node A = first distinct node in $PBS_NODEFILE (the job script runs there),
 #   - node B = second distinct node; the client is started there ONLY with
 #     `pbsdsh` (Torque's own task launcher). SSH is deliberately NOT used.
 #     If pbsdsh does not work, the job stops with a clear error.
 # Every job writes ONLY into its own new folder results/<name>_<JOBID>/
 # (programs are built into results/<name>_<JOBID>/bin).
+#
+# PORTABILITY (job 32981): the job shell on this cluster runs in POSIX "sh"
+# mode, so this file uses POSIX shell only: no process substitution, no
+# mapfile, no arrays, no `local`, no $RANDOM, no ${var//a/b}, no `source`.
 #==============================================================================
 
 RUN_TIMEOUT=600     # seconds; one benchmark run never takes longer than this
 
 pair_init() {
-    # REPO_ROOT is resolved and validated by the job script before sourcing us;
+    # REPO_ROOT is resolved and validated by the job script before loading us;
     # PBS_O_WORKDIR is only a last resort.
     REPO="${REPO_ROOT:-${PBS_O_WORKDIR:-}}"
     if [ -z "$REPO" ] || [ ! -f "$REPO/build.sh" ] || [ ! -d "$REPO/src" ]; then
         echo "ERROR: repository root '$REPO' is not valid (needs build.sh and src/)."
         return 1
     fi
-    if [ -z "${PBS_JOBID:-}" ] || [ -z "${PBS_NODEFILE:-}" ]; then
-        echo "ERROR: not inside a PBS job (PBS_JOBID / PBS_NODEFILE unset)."
+    if [ -z "${PBS_JOBID:-}" ] || [ -z "${PBS_NODEFILE:-}" ] || [ ! -r "${PBS_NODEFILE:-}" ]; then
+        echo "ERROR: not inside a PBS job (PBS_JOBID / PBS_NODEFILE unset or unreadable)."
         return 1
     fi
     JOBTAG="${PBS_JOBID%%.*}"
@@ -35,14 +39,25 @@ pair_init() {
     fi
     mkdir -p "$OUT" || return 1
     BIN="$OUT/bin"
-    mapfile -t NODES < <(sort -u "$PBS_NODEFILE")
-    NODE_A="${NODES[0]}"
-    NODE_B="${NODES[1]:-}"
+
+    # distinct node names, in sorted order (same result as before: 1st and 2nd)
+    NODE_A=$(sort -u "$PBS_NODEFILE" | sed -n '1p')
+    NODE_B=$(sort -u "$PBS_NODEFILE" | sed -n '2p')
     echo "job=$PBS_JOBID nodeA=$NODE_A nodeB=$NODE_B repo=$REPO out=$OUT"
-    if [ -z "$NODE_B" ]; then
+    if [ -z "$NODE_A" ] || [ -z "$NODE_B" ]; then
         echo "ERROR: the job got only one node; two different nodes are required."
+        echo "       contents of PBS_NODEFILE ($PBS_NODEFILE):"; sort -u "$PBS_NODEFILE"
         return 1
     fi
+
+    # TCP ports for the setup connection: derived from the job number (no $RANDOM
+    # in POSIX sh). Each job gets its own block of 100 ports (a job makes < 60
+    # runs), so jobs running at the same time do not collide. Range 20000-59999.
+    case "$JOBTAG" in
+        ''|*[!0-9]*) PORT_NEXT=$(( 20000 + ($$ % 400) * 100 )) ;;
+        *)           PORT_NEXT=$(( 20000 + (JOBTAG % 400) * 100 )) ;;
+    esac
+
     # pbsdsh may send task output to the job log, so the test writes to a file
     if ! command -v pbsdsh >/dev/null 2>&1; then
         echo "ERROR: pbsdsh (Torque task launcher) not found on $(hostname). Stopping."
@@ -59,50 +74,76 @@ pair_init() {
     echo "remote launcher: pbsdsh (test on $(cat "$OUT/.launch_test") OK)"
 }
 
+next_port() {    # sets PORT to a fresh port number for one run
+    PORT=$PORT_NEXT
+    PORT_NEXT=$(( PORT_NEXT + 1 ))
+}
+
 run_remote() {   # run_remote "<shell command>"  (runs on NODE_B via pbsdsh, waits for it)
     pbsdsh -h "$NODE_B" /bin/bash -c "$1"
 }
 
 # stop the local server if it is still running 60 s after the client ended
 reap_server() {
-    local spid=$1 i
-    for i in $(seq 1 60); do
-        kill -0 "$spid" 2>/dev/null || break
+    _rs_pid=$1
+    _rs_i=0
+    while [ $_rs_i -lt 60 ] && kill -0 "$_rs_pid" 2>/dev/null; do
         sleep 1
+        _rs_i=$(( _rs_i + 1 ))
     done
-    if kill -0 "$spid" 2>/dev/null; then
+    if kill -0 "$_rs_pid" 2>/dev/null; then
         echo "   server still running after client ended -> stopped"
-        kill "$spid" 2>/dev/null
+        kill "$_rs_pid" 2>/dev/null
     fi
-    wait "$spid" 2>/dev/null
+    wait "$_rs_pid" 2>/dev/null
 }
 
 # run_pair <name> <program> "<arguments for both sides>"
 #   writes $OUT/<name>.server.txt and $OUT/<name>.client.txt
 run_pair() {
-    local name="$1" prog="$2" args="$3"
-    local port=$(( 20000 + RANDOM % 20000 ))
-    echo "[$(date +%T)] $name : $prog $args"
-    timeout $RUN_TIMEOUT "$BIN/$prog" $args -p $port > "$OUT/$name.server.txt" 2>&1 &
-    local spid=$!
+    _rp_name=$1
+    _rp_prog=$2
+    _rp_args=$3
+    next_port
+    echo "[$(date +%T)] $_rp_name : $_rp_prog $_rp_args (port $PORT)"
+    # $_rp_args is intentionally unquoted: it holds several options
+    timeout $RUN_TIMEOUT "$BIN/$_rp_prog" $_rp_args -p $PORT > "$OUT/$_rp_name.server.txt" 2>&1 &
+    _rp_spid=$!
     sleep 1
-    run_remote "cd '$REPO' && timeout $RUN_TIMEOUT '$BIN/$prog' $args -p $port -c $NODE_A > '$OUT/$name.client.txt' 2>&1"
-    reap_server $spid
-    if grep -q '^DONE' "$OUT/$name.client.txt" 2>/dev/null && grep -q '^DONE' "$OUT/$name.server.txt" 2>/dev/null; then
+    run_remote "cd '$REPO' && timeout $RUN_TIMEOUT '$BIN/$_rp_prog' $_rp_args -p $PORT -c $NODE_A > '$OUT/$_rp_name.client.txt' 2>&1"
+    reap_server $_rp_spid
+    if grep -q '^DONE' "$OUT/$_rp_name.client.txt" 2>/dev/null && grep -q '^DONE' "$OUT/$_rp_name.server.txt" 2>/dev/null; then
         echo "   ok"
     else
-        echo "   PROBLEM - last client lines:"; tail -5 "$OUT/$name.client.txt" 2>/dev/null
-        echo "   last server lines:";          tail -5 "$OUT/$name.server.txt" 2>/dev/null
+        echo "   PROBLEM - last client lines:"; tail -5 "$OUT/$_rp_name.client.txt" 2>/dev/null
+        echo "   last server lines:";          tail -5 "$OUT/$_rp_name.server.txt" 2>/dev/null
     fi
 }
 
 # run_pair_cmd <name> "<server command>" "<client command with %SERVER%>"   (for perftest)
 run_pair_cmd() {
-    local name="$1" scmd="$2" ccmd="${3//%SERVER%/$NODE_A}"
-    echo "[$(date +%T)] $name"
-    timeout 300 bash -c "$scmd" > "$OUT/$name.server.txt" 2>&1 &
-    local spid=$!
+    _rc_name=$1
+    _rc_scmd=$2
+    _rc_ccmd=$(printf '%s\n' "$3" | sed "s/%SERVER%/$NODE_A/g")
+    echo "[$(date +%T)] $_rc_name"
+    timeout 300 /bin/sh -c "$_rc_scmd" > "$OUT/$_rc_name.server.txt" 2>&1 &
+    _rc_spid=$!
     sleep 2
-    run_remote "timeout 300 $ccmd > '$OUT/$name.client.txt' 2>&1"
-    reap_server $spid
+    run_remote "timeout 300 $_rc_ccmd > '$OUT/$_rc_name.client.txt' 2>&1"
+    reap_server $_rc_spid
+}
+
+# start_job_log: copy everything printed from now on into $OUT/job_log.txt
+# (POSIX replacement for: exec > >(tee -a "$OUT/job_log.txt") 2>&1)
+start_job_log() {
+    _jl_fifo="$OUT/.job_log.fifo"
+    rm -f "$_jl_fifo"
+    if mkfifo "$_jl_fifo" 2>/dev/null; then
+        tee -a "$OUT/job_log.txt" < "$_jl_fifo" &
+        exec > "$_jl_fifo" 2>&1
+        rm -f "$_jl_fifo"          # both ends are open; the name is no longer needed
+    else
+        echo "WARNING: mkfifo failed - writing job log only to $OUT/job_log.txt"
+        exec >> "$OUT/job_log.txt" 2>&1
+    fi
 }
