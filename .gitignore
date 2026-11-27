@@ -1,0 +1,12 @@
+# compiled programs (rebuilt on the cluster by build.sh)
+bin/
+*.o
+__pycache__/
+*.pyc
+results/**/.launch_test
+# per-job compiled programs inside results folders
+results/**/bin/verbs_pingpong
+results/**/bin/proto_bench
+# Torque job output files written into the submit folder
+odp_*.o[0-9]*
+odp_*.e[0-9]*

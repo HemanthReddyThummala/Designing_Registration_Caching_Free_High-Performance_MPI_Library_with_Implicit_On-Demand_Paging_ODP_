@@ -1,0 +1,10 @@
+# Scripts and sources must keep Linux (LF) line endings, or bash on the cluster fails.
+*.sh   text eol=lf
+*.pbs  text eol=lf
+*.c    text eol=lf
+*.h    text eol=lf
+*.py   text eol=lf
+*.csv  text eol=lf
+*.md   text eol=lf
+*.pdf  binary
+*.png  binary

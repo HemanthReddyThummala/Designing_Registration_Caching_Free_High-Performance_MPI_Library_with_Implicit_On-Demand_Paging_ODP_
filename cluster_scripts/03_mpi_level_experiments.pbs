@@ -1,0 +1,47 @@
+#!/bin/bash
+#==============================================================================
+# 03_mpi_level_experiments.pbs  -  paper Fig. 11 + Fig. 13 (2 nodes, ~30 min)
+#
+# OSU-style latency and bandwidth (OSU default iterations, window 64) for the
+# four schemes of paper Table II:
+#     pin      = Pin-down (pinned bounce buffers + RDMA-write rendezvous + registration cache)
+#     xodp     = Explicit-ODP (same protocols, user buffers ODP-registered + prefetch)
+#     basic    = Implicit-ODP-Basic  (eager + packetized rendezvous, no registration cache)
+#     optimal  = Implicit-ODP-Optimal (eager + zero-copy send/recv rendezvous on a 2nd QP)
+# Each scheme x 3 repetitions, sizes 1 B .. 4 MB, followed by a data-correctness check.
+#
+# Run AFTER job 02 has shown that the smoke tests pass.
+# Submit FROM THE REPOSITORY ROOT:   qsub cluster_scripts/03_mpi_level_experiments.pbs
+# Results: results/mpi_<JOBID>/
+#==============================================================================
+#PBS -N odp_mpi
+#PBS -q workq
+#PBS -l nodes=2:ppn=20
+#PBS -l walltime=01:00:00
+#PBS -j oe
+
+set -u
+cd "$PBS_O_WORKDIR" || exit 1
+source cluster_scripts/lib_pair.sh || { echo "submit from the repository root"; exit 1; }
+pair_init mpi || exit 1
+exec > >(tee -a "$OUT/job_log.txt") 2>&1
+REPS=3
+
+bash build.sh "$BIN" || { echo "STOPPING: build failed (log: $BIN/build.log)"; exit 1; }
+"$BIN/verbs_pingpong" -t probe > "$OUT/probe_nodeA.txt" 2>&1
+cat "$OUT/probe_nodeA.txt"
+echo "nodeA ulimit -l: $(ulimit -l)" | tee "$OUT/limits.txt"
+
+for r in $(seq 1 $REPS); do
+    for s in pin xodp basic optimal; do
+        run_pair "${s}_rep$r" proto_bench "-s $s -t both -a 1 -b 4194304"
+        grep -h -E '^(VALIDATION|SUMMARY)' "$OUT/${s}_rep$r.client.txt"
+    done
+done
+
+# Ablation (our addition, clearly labelled): optimal WITHOUT prefetch,
+# to measure what the paper's RTS/CTS + prefetch step contributes.
+run_pair "optimal_noprefetch_rep1" proto_bench "-s optimal -t both -a 1 -b 4194304 -P"
+
+echo "===== DONE $(date) ====="
+echo "Results folder: $OUT"

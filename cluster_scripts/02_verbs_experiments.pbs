@@ -1,0 +1,97 @@
+#!/bin/bash
+#==============================================================================
+# 02_verbs_experiments.pbs  -  FIRST EXPERIMENT JOB (2 nodes, ~15 min)
+#
+#  Step 0  build the programs (bin/)
+#  Step 1  probe: ODP capabilities + does IMPLICIT ODP registration work?
+#  Step 2  registration cost: pinned vs ODP vs implicit       (paper Sec. I/II)
+#  Step 3  smoke test of the 4 MPI-level schemes, quick mode, with data check
+#  Step 4  verbs latency  pin / odp / iodp, 1000 iters, no warm-up  (Fig. 4a)
+#  Step 5  verbs bandwidth pin / odp / iodp                      (Fig. 4b)
+#  Step 6  page-fault counters with separate buffers per size     (Fig. 5)
+#  Step 7  per-iteration latency at 1 MB, RNR timer sweep         (Fig. 6)
+#  Step 8  cross-check with Mellanox perftest (if installed)
+#
+# Submit FROM THE REPOSITORY ROOT:   qsub cluster_scripts/02_verbs_experiments.pbs
+# Results: results/verbs_<JOBID>/   (+ the job log file in the same folder)
+#==============================================================================
+#PBS -N odp_verbs
+#PBS -q workq
+#PBS -l nodes=2:ppn=20
+#PBS -l walltime=00:45:00
+#PBS -j oe
+
+set -u
+cd "$PBS_O_WORKDIR" || exit 1
+source cluster_scripts/lib_pair.sh || { echo "submit from the repository root"; exit 1; }
+pair_init verbs || exit 1
+exec > >(tee -a "$OUT/job_log.txt") 2>&1
+REPS=3
+
+echo "===== Step 0: build (into $BIN) ====="
+bash build.sh "$BIN" || { echo "STOPPING: build failed (log: $BIN/build.log)"; exit 1; }
+
+echo "===== Step 1: probe (node A and node B) ====="
+"$BIN/verbs_pingpong" -t probe > "$OUT/probe_nodeA.txt" 2>&1
+run_remote "'$BIN/verbs_pingpong' -t probe > '$OUT/probe_nodeB.txt' 2>&1"
+cat "$OUT/probe_nodeA.txt" "$OUT/probe_nodeB.txt"
+if grep -q 'PROBE_IMPLICIT_REG=OK' "$OUT/probe_nodeA.txt" && grep -q 'PROBE_IMPLICIT_REG=OK' "$OUT/probe_nodeB.txt"; then
+    MODES="pin odp iodp"; echo ">>> IMPLICIT ODP WORKS on both nodes"
+else
+    MODES="pin odp";      echo ">>> implicit ODP NOT available -> verbs tests use pin + explicit odp only"
+fi
+if ! grep -q 'PROBE_EXPLICIT_REG=OK' "$OUT/probe_nodeA.txt"; then
+    echo ">>> WARNING: even explicit ODP registration failed - ODP experiments will fail"
+fi
+echo "nodeA ulimit -l (locked memory, KB or unlimited): $(ulimit -l)" | tee "$OUT/limits.txt"
+run_remote "echo \"nodeB ulimit -l: \$(ulimit -l)\" >> '$OUT/limits.txt'"
+cat "$OUT/limits.txt"
+
+echo "===== Step 2: registration cost (node A only) ====="
+"$BIN/verbs_pingpong" -t reg -R 5 > "$OUT/reg.txt" 2>&1
+grep -E '^REG' "$OUT/reg.txt"
+
+echo "===== Step 3: smoke test of the 4 schemes (quick, with validation) ====="
+for s in pin xodp basic optimal; do
+    run_pair "smoke_$s" proto_bench "-s $s -t both -Q -b 1048576"
+    grep -h -E '^(VALIDATION|SUMMARY)' "$OUT/smoke_$s.client.txt" "$OUT/smoke_$s.server.txt"
+done
+
+echo "===== Step 4: verbs latency (Fig. 4a) ====="
+for r in $(seq 1 $REPS); do for m in $MODES; do
+    run_pair "lat_${m}_rep$r" verbs_pingpong "-t lat -m $m -n 1000 -w 0 -a 1 -b 1048576"
+done; done
+
+echo "===== Step 5: verbs bandwidth (Fig. 4b) ====="
+for r in $(seq 1 $REPS); do for m in $MODES; do
+    run_pair "bw_${m}_rep$r" verbs_pingpong "-t bw -m $m -n 100 -w 0 -a 1 -b 1048576"
+done; done
+
+echo "===== Step 6: separate buffer per size + ODP counters (Fig. 5) ====="
+for m in $MODES; do
+    run_pair "sep_${m}" verbs_pingpong "-t lat -m $m -n 1000 -w 0 -a 2 -b 1048576 -x"
+done
+
+echo "===== Step 7: per-iteration latency 1 MB, RNR sweep (Fig. 6) ====="
+for m in $MODES; do for rnr in 1 7 12 14 17; do
+    run_pair "iter_${m}_rnr$rnr" verbs_pingpong "-t lat -m $m -n 256 -w 0 -a 1048576 -b 1048576 -I 1048576 -r $rnr"
+done; done
+
+echo "===== Step 8: perftest cross-check (optional) ====="
+if command -v ib_send_lat >/dev/null; then
+    ib_send_lat --help > "$OUT/perftest_help.txt" 2>&1
+    P=$(( 40000 + RANDOM % 9000 ))
+    run_pair_cmd perftest_send_lat_pin "ib_send_lat -d mlx5_0 -a -n 1000 -p $P" "ib_send_lat -d mlx5_0 -a -n 1000 -p $P %SERVER%"
+    if grep -q -- '--odp' "$OUT/perftest_help.txt"; then
+        P=$(( P + 1 ))
+        run_pair_cmd perftest_send_lat_odp "ib_send_lat -d mlx5_0 -a -n 1000 --odp -p $P" "ib_send_lat -d mlx5_0 -a -n 1000 --odp -p $P %SERVER%"
+    else
+        echo "perftest has no --odp option"
+    fi
+else
+    echo "perftest (ib_send_lat) not installed - skipped"
+fi
+
+echo "===== DONE $(date) ====="
+echo "Results folder: $OUT"
+ls -1 "$OUT" | wc -l

@@ -1,66 +1,92 @@
 # PROJECT STATE
 
-_Last updated: 2026-11-25 18:50 IST_
+_Last updated: 2026-11-28 (assistant) — static code review done, 10 fixes applied (see PROGRESS_LOG)_
 
-## Current objective
+## Reproduction objective
 Reproduce (functionally, and as faithfully as our hardware allows) the HiPC 2017 paper
 **"Designing Registration Caching Free High-Performance MPI Library with Implicit On-Demand Paging (ODP) of InfiniBand"** (Li, Lu, Subramoni, Panda — OSU).
 
-**Current phase: Phase B — check whether IMPLICIT ODP actually works on our cluster.**
-This is a go/no-go gate. No MPI build and no alternative library work until it is answered.
+## Chosen implementation strategy (D-005)
+**Option D — standalone experimental reproduction, built from tested public code patterns:**
+1. `src/verbs_pingpong.c` — verbs-level experiments of paper Section III (Figs. 4, 5, 6) + registration cost.
+2. `src/proto_bench.c` — the paper's four MPI-level schemes (Pin-down, Explicit-ODP, Implicit-ODP-Basic,
+   Implicit-ODP-Optimal) implemented as a small two-process messaging layer, with OSU-style latency/bandwidth
+   (Fig. 11) and pinned-memory accounting (Fig. 13).
+3. If implicit ODP is unavailable on Connect-IB, the "address-space key" is replaced by a documented
+   substitute (one explicit-ODP registration of a large arena at init) — see D-006.
 
-## Environment
+**Not reproducible with this strategy:** application results (NPB, AWP-ODC, Graph500 — Fig. 12) because they
+need a full MPI library. Clearly a limitation (D-008).
 
-### Verification legend
-- ✅ VERIFIED = we have saved output in this project that shows it.
-- 🟡 REPORTED = told to us by the student from an earlier audit; the evidence file
-  (`system_audit_output.txt`, original location
-  `/home/student4/.pbs_route/output/student4_20261125_183319_194567160.out`) is **not yet in the local project**.
-- ❓ UNKNOWN = not checked yet.
+## Existing code discovered (details in DECISIONS.md D-004)
+| Source | Useful for | Implicit ODP? |
+|---|---|---|
+| Paper's own code | — | **not public** (no repo found) |
+| MVAPICH2-X (`MV2_USE_ODP`) | binary-only, closed | unknown (VERIFIED: closed source) |
+| UCX 1.5/1.6 `ib_md.c` / `ib_device.c` | exact MLNX_OFED exp-verbs ODP calls (reg, implicit, prefetch, caps) | yes, but **refuses Connect-IB** (needs FW ≥ 12.21) — VERIFIED from source |
+| rdma-core `rc_pingpong.c` | verbs ping-pong structure, `-o/-O/-P` ODP options | yes, but upstream API, not MLNX_OFED 4.3 |
+| perftest `ib_send_lat --odp` | independent cross-check (explicit ODP only) | no |
+
+## Cluster capabilities known
+Legend: ✅ VERIFIED (saved output in project) · 🟡 REPORTED (by student, evidence file not in project) · 🔵 ASSUMED · ❓ NOT TESTED
 
 | Item | Value | Status |
 |---|---|---|
 | Compute nodes | 8 (compute00 – compute07) | 🟡 REPORTED |
-| PBS queue | `workq` | 🟡 REPORTED |
-| Queue max resources / walltime | — | ❓ UNKNOWN (checked by 01_odp_audit.pbs §9) |
-| Working directory | `/home/student4/BT2024105` (home `/home/student4`) | 🟡 REPORTED |
+| Batch system | **PBS/Torque**, queue `workq` | 🟡 REPORTED (student, 2026-11-27) |
+| Queue limits | — | ❓ (01_odp_audit §9) |
+| Working directory | `/home/student4/BT2024105` | 🟡 REPORTED |
+| /home shared between login and compute nodes | needed by the jobs | 🔵 ASSUMED |
+| Remote start of a process on 2nd node — **`pbsdsh` only, no SSH** | needed by the jobs | ❓ (tested automatically by job 02; job stops if it fails) |
+| GitHub repository | https://github.com/HemanthReddyThummala/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_.git | 🟡 REPORTED (student, 2026-11-28) |
+| Clone location on cluster | `/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_` | 🔵 ASSUMED (default `git clone` folder name) |
 | OS / kernel | CentOS 7.4.1708 / 3.10.0-693.el7.x86_64 | 🟡 REPORTED |
 | CPU / RAM | 2 × Xeon E5-2630 v4 (10 cores each) / ~125 GB | 🟡 REPORTED |
-| HCA | Mellanox MT27600 Connect-IB, `mlx5_0`, FW 10.10.5020 | 🟡 REPORTED |
-| Driver / OFED | mlx5_core 4.3-1.0.1 / MLNX_OFED_LINUX-4.3-1.0.1.0 | 🟡 REPORTED |
-| Link | 4X, 10 Gb/s (= SDR speed, ~1 GB/s max) | 🟡 REPORTED |
-| ODP_SUPPORT (explicit ODP) | present | 🟡 REPORTED |
-| RC ODP SEND/RECV/WRITE/READ | present | 🟡 REPORTED |
-| **ODP_SUPPORT_IMPLICIT** | **NOT shown in previous ibv_devinfo output** | 🟡 REPORTED — **critical, under investigation** |
-| ODP verbs API in headers (`ibv_exp_reg_mr`, `IBV_EXP_ACCESS_ON_DEMAND`, implicit size, prefetch) | — | ❓ UNKNOWN |
-| Implicit registration actually succeeds | — | ❓ UNKNOWN |
-| ODP page-fault counters in /sys | — | ❓ UNKNOWN |
-| Locked-memory limit (`ulimit -l`) | — | ❓ UNKNOWN |
-| Internet access (login / compute node) | — | ❓ UNKNOWN |
-| MPI installations | broken MVAPICH2 2.0 module, OpenMPI 1.10.0, OpenMPI 2.1.1, MPICH 3.2.1 (ch3:nemesis), Intel MPI | 🟡 REPORTED |
+| HCA | Connect-IB MT27600, `mlx5_0`, FW 10.10.5020 | 🟡 REPORTED |
+| OFED | MLNX_OFED_LINUX-4.3-1.0.1.0 | 🟡 REPORTED |
+| Link | 4X 10 Gb/s (SDR, ~1 GB/s) | 🟡 REPORTED |
+| Explicit ODP (`ODP_SUPPORT`, RC send/recv/write/read) | present | 🟡 REPORTED |
+| **Implicit ODP** (`ODP_SUPPORT_IMPLICIT`) | not listed by ibv_devinfo; UCX code also excludes FW < 12.21 | 🟡 REPORTED + 🔵 **likely unavailable** |
+| ODP verbs API in headers / implicit registration works | — | ❓ (01_odp_audit, and job 02 step 1) |
+| Locked-memory limit | — | ❓ (job 02 records it) |
 
-## Implementation status
-- Paper fully read; design and methodology extracted (see DECISIONS.md, "Paper summary for reproduction").
-- No MPI library built. No benchmark code written yet (deliberately — waiting for Phase B).
-- Phase B audit script written: `cluster_scripts/01_odp_audit.pbs` (**not yet run**).
+## Current implementation status
+| Component | File | Status |
+|---|---|---|
+| Static code review | all files | done 2026-11-28; fixes applied |
+| Common verbs/ODP layer | `src/odp_common.[ch]` | written + reviewed, **NOT TESTED** (no compile possible locally) |
+| Verbs experiments | `src/verbs_pingpong.c` | written, **NOT TESTED** |
+| Four MPI-level schemes + OSU-style tests | `src/proto_bench.c` | written, **NOT TESTED** |
+| Build script (auto-detects ODP API) | `build.sh` | written, NOT TESTED |
+| Job: implicit-ODP audit | `cluster_scripts/01_odp_audit.pbs` | fixed for Torque; status of earlier submission unknown |
+| Job: first experiments (verbs + smoke test) | `cluster_scripts/02_verbs_experiments.pbs` | ready to submit |
+| Job: MPI-level experiments | `cluster_scripts/03_mpi_level_experiments.pbs` | ready (run after 02 passes) |
+| Launcher helper | `cluster_scripts/lib_pair.sh` | written |
+| Result collection | `analysis/collect.py` (py2/py3) | written |
+| Figures + paper comparison | `analysis/plot.py`, `analysis/paper_values.csv` | written |
 
-## Completed work
-1. Inspected local project (only the paper + 3 empty Markdown files existed).
-2. Read the paper completely.
-3. Quick web check: ODP runtime parameters (`MV2_USE_ODP`, `MV2_USE_ODP_PREFETCH`) are documented for
-   **MVAPICH2-X** (binary-only distribution). No public source code/patches from the authors found yet (search not exhaustive).
-4. Wrote Phase B audit script.
+## Completed experiments
+None yet. **No measurements exist.**
 
-## Remaining work
-- [ ] Copy `system_audit_output.txt` into the local project so the 🟡 items can be checked.
-- [ ] Run `01_odp_audit.pbs`, bring back its output, analyse it → GO / NO-GO for implicit ODP.
-- [ ] Phase C: choose MPI path (authors' implementation if obtainable; otherwise documented port).
-- [ ] Phase D: build plan (user space only).
-- [ ] Phase E: functional proof that ODP is exercised (page-fault counters etc.).
-- [ ] Phase F: verbs-level benchmarks (paper Figs. 4–6), MPI-level latency/bandwidth (Fig. 11), applications if possible (Figs. 12–13).
-- [ ] Phase G: final analysis/report.
+## Pending work
+- [ ] Student: push, pull on cluster, submit job 02, send back `results/verbs_<JOBID>/` (or at least `job_log.txt`).
+- [ ] Fix any compile/runtime problems reported by job 02.
+- [ ] Run job 03 (MPI-level schemes).
+- [ ] Run collect.py + plot.py, compare with paper, write final report.
+- [ ] (optional) copy `system_audit_output.txt` and `odp_audit_<JOBID>.txt` into the project as evidence.
+
+## Current blockers
+- Implicit ODP availability on Connect-IB (answer comes from job 02 step 1 or the audit job).
+- Code has never been compiled (Windows laptop has no InfiniBand headers; local execution not allowed).
 
 ## Exact next action
-**Student:** (1) copy `system_audit_output.txt` into this project folder; (2) upload
-`cluster_scripts/01_odp_audit.pbs` to `/home/student4/BT2024105/`, submit with `qsub`, and send back
-`/home/student4/BT2024105/odp_audit/odp_audit_<JOBID>.txt`.
+Student: commit + push the new files, then on the cluster login node:
+```
+cd /home/student4/BT2024105
+git clone https://github.com/HemanthReddyThummala/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_.git
+cd Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+qsub cluster_scripts/02_verbs_experiments.pbs
+```
+(if already cloned: `cd` into that folder, `git pull`, then `qsub ...`), then send back `results/verbs_<JOBID>/job_log.txt`
+(and `results/verbs_<JOBID>/bin/build.log` if the build failed).
+Programs are built per job into `results/<name>_<JOBID>/bin/` (no shared `bin/` any more).

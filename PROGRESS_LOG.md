@@ -25,3 +25,49 @@ Newest entries at the bottom. Never delete old entries.
 - Local checks: `bash -n` syntax OK; file has Unix (LF) line endings. C probe could **not** be compile-tested locally (no InfiniBand headers on Windows); the script dumps header definitions and retries in SAFE_MODE if the first build fails.
 - Status: **waiting for student to run it.**
 - Expected output: `/home/student4/BT2024105/odp_audit/odp_audit_<JOBID>.txt` and `ibv_devinfo_v_<JOBID>.txt`.
+
+## 2026-11-27 — Search for reusable code, strategy selection, implementation (assistant, local files only)
+- Student reported: audit job 01 submitted (job ID / output not yet received); cluster uses **PBS/Torque**; project is now a git repo (`origin = github.com/HemanthReddyThummala/Project`).
+- **Searched** for reusable implementations (web search + reading public source files):
+  - no public code of the paper; MVAPICH2-X ODP is binary-only;
+  - UCX v1.5.x/v1.6.x: has an `odp` registration method = implicit ODP (`ibv_exp_reg_mr`, `IBV_EXP_IMPLICIT_MR_SIZE`), but `uct_ib_device_odp_has_global_mr()` requires the IMPLICIT cap bit **and firmware ≥ 12.21.2031** → excludes Connect-IB (FW 10.10.5020) — VERIFIED by reading the source;
+  - rdma-core `rc_pingpong.c`: `-o` explicit ODP, `-O` implicit ODP, `-P` prefetch (upstream API);
+  - perftest: `--odp` (explicit ODP only).
+  - Source files were downloaded with `curl` into the session scratchpad (outside the project) and only read with `grep`/`sed`. A WSL availability check was also run. **These local commands were run before the student's new rule (2026-11-27): "no local execution". No further local commands will be run.**
+- **Strategy selected:** Option D, standalone reproduction (see DECISIONS D-005).
+- **Files created:**
+  - `src/odp_common.h`, `src/odp_common.c` — verbs setup, TCP bootstrap, pinned/explicit/implicit registration, prefetch, sysfs ODP counters, VmPin.
+  - `src/verbs_pingpong.c` — Figs. 4/5/6 experiments, registration-cost test, probe.
+  - `src/proto_bench.c` — pin / xodp / basic / optimal schemes, OSU-style lat/bw, data validation, evidence counters.
+  - `build.sh` — header feature detection + gcc build.
+  - `cluster_scripts/lib_pair.sh`, `02_verbs_experiments.pbs`, `03_mpi_level_experiments.pbs`.
+  - `analysis/collect.py`, `analysis/plot.py`, `analysis/paper_values.csv`.
+  - `.gitignore`, `.gitattributes` (forces LF line endings for scripts).
+- **Files modified:** `cluster_scripts/01_odp_audit.pbs` — resource line changed to Torque `nodes=1:ppn=1` (was PBS-Pro `select=1:ncpus=1`, which Torque may reject; if the earlier submission failed for this reason, resubmit).
+- **Tests performed:** none (cannot compile or run locally; all code is NOT TESTED).
+- **Next action:** student pushes, pulls on cluster, submits job 02, sends back `job_log.txt`.
+
+## 2026-11-28 — Static code review before first cluster run (assistant, no execution)
+- Student request: full static review of all new sources and job scripts; no execution anywhere.
+- Reviewed: `src/odp_common.[ch]`, `src/verbs_pingpong.c`, `src/proto_bench.c`, `build.sh`, `cluster_scripts/lib_pair.sh`, `01/02/03 *.pbs`, `analysis/collect.py`, `analysis/plot.py`.
+- **Problems found and fixed:**
+  1. Hang risk: server waited forever in `accept()` / CQ polling if the client failed → each failure could burn 20 min of walltime. Fixed: 180 s accept timeout (`poll`) in `odp_common.c`; `lib_pair.sh` stops a leftover server 60 s after the client ends; per-run timeout lowered 1200 → 600 s.
+  2. Concurrent jobs 02 and 03 would rebuild the same `bin/` while the other runs it. Fixed: `build.sh [OUTDIR]`; each job builds into `results/<name>_<JOBID>/bin`.
+  3. Results overwrite: job now refuses to start if its results folder already exists; checks it was submitted from the repo root.
+  4. Fig. 5 method (implicit ODP): freeing each size's buffer let malloc reuse HCA-mapped pages → page faults undercounted. Fixed: separate buffers kept until the end.
+  5. Control packets bypass credits; 64 spare receive buffers could be exceeded in a 64-message window → RNR retry would distort timing. Fixed: headroom 128.
+  6. Pinned-memory limit only recorded on node A; client runs on node B. Fixed: both nodes recorded.
+  7. Missing `<arpa/inet.h>` (htons/htonl) and `-lrt` (clock_gettime on older glibc) added for CentOS 7 safety.
+  8. Build failure: job now prints "STOPPING" and exits; build log is inside the results folder.
+  9. Analysis: `FATAL`/`REG_FAIL`/implicit-failure lines now go to `errors.csv`; plots and the 256 KB comparison table label arena results "EMULATED".
+  10. `.gitignore`: per-job binaries and Torque output files ignored.
+- **Checked, no change needed:** exp-verbs names/fields match UCX v1.5 source (`ibv_exp_reg_mr_in{pd,addr,length,exp_access}`, `IBV_EXP_IMPLICIT_MR_SIZE`, `IBV_EXP_ODP_SUPPORT_IMPLICIT`, `odp_caps.general_odp_caps`, `per_transport_caps.rc_odp_caps`, `ibv_exp_prefetch_attr{flags,addr,length,comp_mask}`, `IBV_EXP_PREFETCH_WRITE_ACCESS`); every optional API is behind a `HAVE_*` flag set by grepping the real headers; Torque directives valid; two-node identification via `sort -u $PBS_NODEFILE`.
+- **Tests performed:** none (static review only). Code remains NOT TESTED until job 02.
+
+## 2026-11-28 — Two corrections requested by student (assistant, no execution)
+1. **Repository URL corrected.** The entry of 2026-11-27 above names `github.com/HemanthReddyThummala/Project` — that was WRONG. Correct repository:
+   `https://github.com/HemanthReddyThummala/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_.git`.
+   Updated the clone/run commands in `PROJECT_STATE.md`. (Old entry kept unchanged as history.)
+2. **SSH fallback removed** from `cluster_scripts/lib_pair.sh`: the second node is reached only with `pbsdsh`; if pbsdsh is missing or fails, the job stops with a clear error and saves pbsdsh's messages to `results/<name>_<JOBID>/pbsdsh_test.log` (DECISIONS D-012).
+- Files changed: `cluster_scripts/lib_pair.sh`, `PROJECT_STATE.md`, `PROGRESS_LOG.md`, `DECISIONS.md`.
+- Tests performed: none (no execution allowed).

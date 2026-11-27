@@ -40,6 +40,80 @@ Each decision: what, why, alternatives, why rejected. Never delete old entries �
 - **Why:** Compute nodes are where experiments will run; the login node may differ and should not be loaded.
 - **Open point:** PBS flavour unknown. Script uses PBS Pro syntax `select=1:ncpus=1`, with a commented Torque alternative `nodes=1:ppn=1`.
 
+## D-003b (2026-11-27): Torque syntax — UPDATE to D-003
+- Student confirmed PBS/**Torque**. All jobs now use `#PBS -l nodes=N:ppn=M`. D-003's PBS-Pro default is SUPERSEDED.
+
+## D-004 (2026-11-27): Survey of reusable implementations
+| Repository / source | What it provides | Implicit or explicit ODP | Paper's protocols? | Usable on our cluster? | Modifications needed |
+|---|---|---|---|---|---|
+| Paper's modified MVAPICH2 | the real design | implicit | yes | **not available** — no public repo/patch found (web + GitHub search) | — |
+| MVAPICH2-X 2.3 (mvapich.cse.ohio-state.edu, user guide lists `MV2_USE_ODP`, `MV2_USE_ODP_PREFETCH`) | MPI with ODP | not documented which; binary-only | unknown | RPMs for exactly MLNX_OFED 4.3/CentOS 7.4 not verified; cannot inspect/modify | cannot modify (closed) |
+| MVAPICH2 2.3.7 open source (mvapich.cse.ohio-state.edu; mirror github.com/nmorey/mvapich2) | full MPI | no ODP code documented (user guide has no ODP section) | no | buildable in user space | would need the paper's whole design added to the CH3/mrail channel — weeks of work |
+| UCX v1.5.x / v1.6.x — github.com/openucx/ucx `src/uct/ib/base/ib_md.c`, `ib_device.c` | `UCX_IB_REG_METHODS=odp` = implicit ODP global key, prefetch, explicit ODP via MLNX exp verbs | **implicit** (and explicit) | no (UCX's own protocols, uses RDMA) | **No for implicit**: `uct_ib_device_odp_has_global_mr()` requires `IBV_EXP_ODP_SUPPORT_IMPLICIT` and FW ≥ 12.21.2031 (ConnectX-4 class); our Connect-IB has FW 10.10.5020 (VERIFIED from source code) | reused as **reference for correct exp-verbs calls** (struct fields, prefetch flags, cap macros) |
+| rdma-core `libibverbs/examples/rc_pingpong.c` (github.com/linux-rdma/rdma-core) | RC send/recv ping-pong, `-o` ODP, `-O` implicit ODP, `-P` prefetch (`ibv_advise_mr`) | both | verbs level only | uses upstream API (`ibv_query_device_ex`, `ibv_advise_mr`) not present in MLNX_OFED 4.3 legacy verbs (🔵 ASSUMED, build.sh detects) | design reused for verbs_pingpong; ported to exp API |
+| perftest (github.com/linux-rdma/perftest) `ib_send_lat/bw --odp` | tested verbs benchmarks | explicit only | no | probably installed with MLNX_OFED (job 02 checks) | none — used as independent cross-check |
+
+## D-005 (2026-11-27): Selected strategy = Option D (standalone reproduction)
+- **Compared:** A (original code) — impossible, not public. B (modify MVAPICH2 or use Open MPI+UCX) — MVAPICH2 has no ODP base, adding the design to CH3/mrail is far too slow; UCX implicit mode refuses our HCA and uses different protocols (would not test the paper's designs). C (reuse ODP examples, add protocols) — this is what D does at the verbs level. D (standalone experimental reproduction) — **chosen**.
+- **Why D is scientifically credible:** the paper's claims are about (1) verbs-level ODP behaviour and (2) four point-to-point protocol designs. Both are implemented directly over IB verbs, following the paper's figures step by step (Fig. 8, 9, 10b, second QP set, RTS/CTS + prefetch, registration cache for baselines). The benchmarks follow OSU defaults.
+- **What it is NOT:** not MVAPICH2, not a full MPI (no tags/communicators/collectives), only 2 processes. Results show the *protocol-level* effect, not application-level effect.
+- **Evidence collected per run:** registration count, cache hits, pinned bytes (our accounting + kernel `VmPin`), copied bytes, prefetch count, sysfs ODP page-fault counters, full-buffer data validation.
+
+## D-006 (2026-11-27): Substitute when implicit ODP is unavailable ("arena" key)
+- **Decision:** `proto_bench -k auto` tries a true implicit registration; if it fails it reserves a large virtual region (`mmap(MAP_NORESERVE)`, default 1 GB, halves down to 64 MB if `odp_mr_max_size` is smaller) and registers it ONCE with **explicit ODP**; all communication buffers are allocated from it. The output always states `key=implicit` or `key=arena`.
+- **Why:** keeps the paper's essential properties — one registration at init, **no registration cache**, **nothing pinned**, pages faulted in on demand, prefetch possible — on hardware without implicit ODP.
+- **Difference from the paper:** only memory inside the arena is covered (implicit ODP covers the whole address space). Our benchmarks allocate all buffers from the arena, so the measured protocols are unaffected; a real MPI would need `malloc` interposition. Results labelled "arena" must be reported as "emulated implicit ODP".
+- **Alternative rejected:** report only Pin-down vs Explicit-ODP. Rejected because then Basic vs Optimal (the paper's main contribution) could not be evaluated at all.
+
+## D-007 (2026-11-27): Parameter values the paper does not give (OUR CHOICES)
+| Parameter | Value | Source of choice |
+|---|---|---|
+| Eager threshold | 16384 B | inferred: paper says all schemes identical below 16 KB |
+| Basic chunk size | 16384 B (= bounce buffer payload) | our choice (MVAPICH2-like) |
+| Pre-posted receive buffers / credits | 256 credits + 64 headroom per connection | our choice |
+| Send bounce buffers | 256 | our choice |
+| OSU iterations | lat 10000/100 skip (≤8 KB), 1000/10 skip (>8 KB); bw 100/10, 20/2, window 64 | OSU micro-benchmark defaults |
+| Verbs tests | 1000 iterations, 0 warm-up, sizes 1 B–1 MB | **paper** |
+| RNR timer | sweep codes 1, 7, 12, 14, 17 (0.01–3.84 ms); 12 = default | paper gives no values |
+| Repetitions | 3 per configuration | our choice |
+| Prefetch | Optimal: receiver on RTS, sender on CTS (paper); xodp: on each rendezvous use | paper (Optimal), our choice (xodp) |
+| Explicit-ODP bounce buffers | pinned | paper Sec. V-D ("only the preallocated buffers are pinned") |
+| Pin-down rendezvous | RTS/CTS + RDMA WRITE + FIN, cache never evicts | paper Fig. 10a / MVAPICH2 lazy deregistration |
+| Inline sends | disabled | so the HCA really reads (faults on) the buffer |
+- **Extra experiment (our addition):** Optimal without prefetch (`-P`) to measure the prefetch contribution. Labelled as an ablation.
+
+## D-008 (2026-11-27): Application benchmarks (paper Fig. 12) are out of scope
+- NPB/AWP-ODC/Graph500 need a complete MPI library with the paper's designs inside. Not achievable without the authors' code (D-004/D-005). Running them with stock OpenMPI would not test ODP and would be misleading. Reported as "not reproduced" in the final report.
+- Fig. 13 (pinned memory) is reproduced only at the 2-process protocol level (bytes pinned by each scheme), not per application.
+
+## D-009 (2026-11-27): Two-node launch inside Torque jobs
+- Server runs on the job's first node; client is started on the second node with `pbsdsh` (Torque's own launcher). ~~falling back to ssh to our own allocated node~~ — **SUPERSEDED by D-012: no SSH fallback.** Out-of-band setup uses a TCP socket (like rc_pingpong/perftest), so **no MPI library is needed** — avoids the broken MVAPICH2 module and unknown module names.
+- Whole nodes are requested (`ppn=20`) to reduce noise from other users' jobs.
+
+## D-010 (2026-11-27): Workflow rule from student
+- Assistant never executes anything locally or on the cluster; writes code + exact commands; student pushes to GitHub, pulls on cluster, runs, returns output.
+
+## D-011 (2026-11-28): Decisions from the static code review
+- **Per-job build directory** (`results/<name>_<JOBID>/bin`): the exact binary used for each result is kept next to the results (reproducibility) and concurrent jobs cannot interfere.
+- **Fail fast instead of hanging:** 180 s accept timeout, 600 s per-run timeout, leftover server stopped 60 s after client exit. A failed run is reported as "PROBLEM" in `job_log.txt` and in `errors.csv`, never silently skipped.
+- **Credit headroom 128** (was 64): avoids RNR retries caused by our own flow control; RNR delays must come only from ODP page faults, which is what the paper studies.
+- **Fig. 5 buffers kept alive:** each message size uses never-before-used pages, as the paper intends ("allocate separate buffers for each message size").
+- **Known measurement caveats (documented, not fixed):**
+  - verbs bandwidth (`-t bw`) includes one small "receives posted" handshake per 64-message window (needed so the receiver never RNRs). Slightly lowers small-message bandwidth vs. a pure streaming test.
+  - sysfs ODP counters are device-wide per node (other users' ODP traffic on the same node would be counted). We request whole nodes (`ppn=20`) to minimise this.
+  - TCP connection between nodes (setup only) relies on hostname resolution and open ports between compute nodes — 🔵 ASSUMED; failure would show as "could not connect" in the client file.
+  - Shared `/home` between nodes — 🔵 ASSUMED (needed for the client to write its result file).
+
+## D-012 (2026-11-28): pbsdsh only — no SSH between compute nodes (student instruction)
+- **Decision:** `cluster_scripts/lib_pair.sh` starts the client on the second allocated node exclusively with Torque's `pbsdsh -h <node>`. The SSH fallback was removed.
+- **Behaviour on failure:** if `pbsdsh` is missing or cannot start a test process on node B, the job prints a clear error (plus pbsdsh's own messages, saved to `pbsdsh_test.log`) and stops before any benchmark.
+- **Why:** respects the cluster usage rules; all process placement goes through the batch system.
+- **Consequence:** if pbsdsh is disabled on this cluster, two-node experiments cannot run until we agree on another batch-system-supported launcher (e.g. an installed MPI's `mpirun` with Torque/TM support, used only as a launcher).
+
+## D-013 (2026-11-28): Repository location
+- Correct repository: `https://github.com/HemanthReddyThummala/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_.git`. The earlier reference `github.com/HemanthReddyThummala/Project` (PROGRESS_LOG 2026-11-27) was wrong; kept in the log as history, corrected here.
+- Job scripts use `$PBS_O_WORKDIR` (the folder `qsub` is run from), so they work in any clone folder name.
+
 ## Known differences from the paper (so far)
 | Aspect | Paper | Ours | Effect |
 |---|---|---|---|
@@ -47,7 +121,9 @@ Each decision: what, why, alternatives, why rejected. Never delete old entries �
 | Link speed | 100 Gb/s EDR | 4X 10 Gb/s (SDR) 🟡 | ~10× lower bandwidth; absolute numbers not comparable |
 | OFED | MLNX_OFED 3.4-2.0.0 | MLNX_OFED 4.3-1.0.1.0 🟡 | API (experimental verbs) should be similar; to verify |
 | Nodes / cores | 16 × 28 = 448 | 8 × 20 = 160 🟡 | 256-process runs impossible; 128 possible at most |
-| MPI | authors' modified MVAPICH2 (unreleased?) | to be decided in Phase C | — |
+| MPI | authors' modified MVAPICH2 (unreleased) | own 2-process messaging layer implementing the 4 schemes (D-005) | protocol-level results only; no applications |
+| Implicit ODP | true implicit MR | implicit if it works, else "arena" emulation (D-006) | arena results = emulated implicit ODP |
+| Process count | 128 / 256 | 2 (one per node) | point-to-point only |
 
 ## Known limitations
 - Absolute performance numbers will never be directly comparable to the paper (different HCA generation and 10× slower link). Only trends (Pin-down vs ODP, Basic vs Optimal) can be compared.

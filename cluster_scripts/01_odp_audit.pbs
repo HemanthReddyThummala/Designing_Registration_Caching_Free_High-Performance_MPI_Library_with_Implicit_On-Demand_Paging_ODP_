@@ -24,9 +24,8 @@
 #==============================================================================
 #PBS -N odp_audit
 #PBS -q workq
-#PBS -l select=1:ncpus=1
-##  If qsub rejects the line above, delete it and remove ONE '#' from the next line:
-##PBS -l nodes=1:ppn=1
+#PBS -l nodes=1:ppn=1
+##  (Torque syntax. Changed on 2026-11-27 from PBS-Pro "select=1:ncpus=1".)
 #PBS -l walltime=00:10:00
 #PBS -j oe
 
