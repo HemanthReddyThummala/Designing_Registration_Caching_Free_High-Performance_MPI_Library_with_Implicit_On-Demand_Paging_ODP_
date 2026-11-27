@@ -1,0 +1,309 @@
+#!/bin/bash
+#==============================================================================
+# 01_odp_audit.pbs  -  Phase B: Is IMPLICIT On-Demand Paging really available?
+#
+# WHAT THIS DOES (all read-only, nothing is installed or changed):
+#   1. Prints OS / OFED / HCA / library versions.
+#   2. Prints the ODP lines from "ibv_devinfo -v".
+#   3. Searches the verbs header files for the ODP API names we need.
+#   4. Lists ODP-related function names exported by libibverbs.
+#   5. Looks for ODP page-fault counters in /sys (read only).
+#   6. Compiles a tiny C test program in YOUR folder and runs it. The test:
+#        a) asks the HCA for its ODP capability bits (incl. IMPLICIT),
+#        b) tries an ordinary explicit-ODP registration of 1 MB (control test),
+#        c) tries an IMPLICIT-ODP registration (whole address space),
+#        d) tries a prefetch on the implicit region,
+#      then frees everything and exits. No data is sent over the network.
+#   7. Prints locked-memory limit, compiler version, queue limits,
+#      and whether this compute node can reach the internet (one HTTPS HEAD).
+#
+# Everything goes into ONE text file:
+#   /home/student4/BT2024105/odp_audit/odp_audit_<JOBID>.txt
+#
+# Submit from the cluster login node with:   qsub 01_odp_audit.pbs
+#==============================================================================
+#PBS -N odp_audit
+#PBS -q workq
+#PBS -l select=1:ncpus=1
+##  If qsub rejects the line above, delete it and remove ONE '#' from the next line:
+##PBS -l nodes=1:ppn=1
+#PBS -l walltime=00:10:00
+#PBS -j oe
+
+# ---- safety: refuse to run outside a PBS job (i.e. not on the login node) ----
+if [ -z "${PBS_JOBID:-}" ]; then
+    echo "This script must be submitted with:  qsub 01_odp_audit.pbs"
+    echo "Do not run it directly with bash. Exiting without doing anything."
+    exit 1
+fi
+
+BASE=/home/student4/BT2024105
+WORK="$BASE/odp_audit"
+mkdir -p "$WORK"
+JOBTAG="${PBS_JOBID%%.*}"
+OUT="$WORK/odp_audit_${JOBTAG}.txt"
+exec > "$OUT" 2>&1
+cd "$WORK" || exit 1
+
+sec() { echo; echo "=================== $* ==================="; }
+
+sec "0. JOB INFO"
+echo "Job ID      : $PBS_JOBID"
+echo "Host        : $(hostname)"
+echo "Date        : $(date)"
+echo "User        : $(whoami)"
+echo "Work dir    : $WORK"
+
+sec "1. OS / KERNEL / OFED"
+cat /etc/redhat-release 2>/dev/null
+uname -r
+echo "OFED        : $(ofed_info -s 2>/dev/null || echo 'ofed_info not found')"
+echo "--- installed verbs packages (rpm query, read-only)"
+rpm -q libibverbs libibverbs-devel libibverbs-utils libmlx5 libmlx5-devel rdma-core rdma-core-devel 2>&1
+modinfo mlx5_core 2>/dev/null | grep -E '^(version|filename):'
+modinfo mlx5_ib   2>/dev/null | grep -E '^(version|filename):'
+
+sec "2. HCA: ibstat"
+ibstat 2>&1
+
+sec "3. HCA: ODP-related lines from ibv_devinfo -v"
+ibv_devinfo -v > "$WORK/ibv_devinfo_v_${JOBTAG}.txt" 2>&1
+echo "(full output saved as $WORK/ibv_devinfo_v_${JOBTAG}.txt)"
+grep -n -i -E 'hca_id|fw_ver|odp|implicit|general_odp|rc_odp|ud_odp|uc_odp|xrc_odp|dc_odp|max_mr_size|page_size_cap' \
+     "$WORK/ibv_devinfo_v_${JOBTAG}.txt"
+echo "--- Does ibv_devinfo mention IMPLICIT anywhere?"
+grep -c -i implicit "$WORK/ibv_devinfo_v_${JOBTAG}.txt"
+
+sec "4. VERBS HEADERS: which ODP API names exist?"
+INC=/usr/include/infiniband
+ls -l $INC/verbs.h $INC/verbs_exp.h 2>&1
+for sym in IBV_EXP_ACCESS_ON_DEMAND IBV_EXP_ODP_SUPPORT_IMPLICIT IBV_EXP_IMPLICIT_MR_SIZE \
+           IBV_EXP_DEVICE_ATTR_ODP ibv_exp_reg_mr ibv_exp_query_device ibv_exp_prefetch_mr \
+           IBV_EXP_PREFETCH_WRITE_ACCESS ibv_exp_odp_caps \
+           IBV_ACCESS_ON_DEMAND IBV_ODP_SUPPORT_IMPLICIT ibv_advise_mr ibv_query_device_ex; do
+    n=$(grep -h -c -w "$sym" $INC/verbs.h $INC/verbs_exp.h 2>/dev/null | awk '{s+=$1} END{print s+0}')
+    printf "  %-32s %s\n" "$sym" "$( [ "$n" -gt 0 ] && echo FOUND || echo missing )"
+done
+echo "--- Header text around the ODP definitions (for exact field names)"
+grep -n -E -A12 'struct ibv_exp_odp_caps|enum ibv_exp_odp_general_caps|struct ibv_exp_reg_mr_in|struct ibv_exp_prefetch_attr' \
+     $INC/verbs_exp.h 2>/dev/null | head -120
+grep -n -E 'IBV_EXP_IMPLICIT_MR_SIZE|IBV_EXP_ACCESS_ON_DEMAND|IBV_EXP_DEVICE_ATTR_ODP' $INC/verbs_exp.h 2>/dev/null
+
+sec "5. LIBRARY: exported ODP-related symbols"
+for lib in /usr/lib64/libibverbs.so.1 /usr/lib64/libmlx5.so.1; do
+    echo "--- $lib -> $(readlink -f $lib 2>/dev/null)"
+    nm -D "$lib" 2>/dev/null | grep -i -E 'exp|odp|prefetch|advise|reg_mr' | head -40
+done
+echo "(Note: many ibv_exp_* functions are 'static inline' in the header, so they"
+echo " may NOT appear above even when they work. Section 6 is the real test.)"
+
+sec "6. ODP COUNTERS IN /sys (read-only listing)"
+for d in /sys/class/infiniband_verbs/uverbs*; do
+    echo "--- $d"
+    ls "$d" 2>/dev/null | tr '\n' ' '; echo
+    for f in "$d"/*; do
+        case "$(basename "$f")" in *page*|*fault*|*odp*|*invalid*|*prefetch*)
+            echo "  $(basename "$f") = $(cat "$f" 2>/dev/null)";; esac
+    done
+done
+find /sys/class/infiniband/mlx5_0/ -maxdepth 4 \( -iname '*odp*' -o -iname '*fault*' -o -iname '*page*' \) 2>/dev/null | head -20
+
+sec "7. C PROBE: build"
+# Turn on only the parts of the probe whose API names exist in the headers.
+DEFS=""
+has() { grep -q -w "$1" $INC/verbs.h $INC/verbs_exp.h 2>/dev/null; }
+[ -f $INC/verbs_exp.h ]                && DEFS="$DEFS -DHAVE_VERBS_EXP"
+has ibv_exp_query_device && has IBV_EXP_DEVICE_ATTR_ODP && DEFS="$DEFS -DHAVE_EXP_QUERY"
+has IBV_EXP_ODP_SUPPORT_IMPLICIT       && DEFS="$DEFS -DHAVE_EXP_ODP_IMPLICIT_BIT"
+has ibv_exp_reg_mr && has IBV_EXP_ACCESS_ON_DEMAND && DEFS="$DEFS -DHAVE_EXP_REG_MR"
+has IBV_EXP_IMPLICIT_MR_SIZE           && DEFS="$DEFS -DHAVE_EXP_IMPLICIT_MR_SIZE"
+has ibv_exp_prefetch_mr && has IBV_EXP_PREFETCH_WRITE_ACCESS && DEFS="$DEFS -DHAVE_EXP_PREFETCH"
+has IBV_ACCESS_ON_DEMAND               && DEFS="$DEFS -DHAVE_IBV_ACCESS_ON_DEMAND"
+echo "Feature flags: $DEFS"
+gcc --version | head -1
+
+cat > odp_probe.c << 'CEOF'
+/* odp_probe.c - checks whether IMPLICIT On-Demand Paging works on this node.
+ * It only registers/deregisters memory of THIS process. No network traffic. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <string.h>
+#include <errno.h>
+#include <infiniband/verbs.h>
+#ifdef HAVE_VERBS_EXP
+#include <infiniband/verbs_exp.h>
+#endif
+
+#define BUF_SIZE (1024 * 1024)
+
+int main(void)
+{
+    int n = 0, cap_implicit = -1, reg_implicit = 0;
+    struct ibv_device **list = ibv_get_device_list(&n);
+    if (!list || n == 0) { printf("RESULT: no RDMA devices found\n"); return 1; }
+
+    struct ibv_device *dev = list[0];
+    for (int i = 0; i < n; i++)
+        if (strcmp(ibv_get_device_name(list[i]), "mlx5_0") == 0) dev = list[i];
+    printf("Device: %s\n", ibv_get_device_name(dev));
+
+    struct ibv_context *ctx = ibv_open_device(dev);
+    if (!ctx) { printf("RESULT: ibv_open_device failed: %s\n", strerror(errno)); return 1; }
+    struct ibv_pd *pd = ibv_alloc_pd(ctx);
+    if (!pd) { printf("RESULT: ibv_alloc_pd failed: %s\n", strerror(errno)); return 1; }
+
+    char *buf = malloc(BUF_SIZE);
+    memset(buf, 1, BUF_SIZE);
+
+    /* ---- A. capability bits ---------------------------------------- */
+#ifdef HAVE_EXP_QUERY
+    {
+        struct ibv_exp_device_attr attr;
+        memset(&attr, 0, sizeof(attr));
+        attr.comp_mask = IBV_EXP_DEVICE_ATTR_ODP;
+        int rc = ibv_exp_query_device(ctx, &attr);
+        printf("[A] ibv_exp_query_device rc=%d\n", rc);
+        if (rc == 0 && (attr.comp_mask & IBV_EXP_DEVICE_ATTR_ODP)) {
+            unsigned long long g = (unsigned long long)attr.odp_caps.general_odp_caps;
+            printf("[A] general_odp_caps = 0x%llx\n", g);
+            printf("[A]   ODP_SUPPORT          : %s\n", (g & IBV_EXP_ODP_SUPPORT) ? "YES" : "no");
+#ifdef HAVE_EXP_ODP_IMPLICIT_BIT
+            cap_implicit = (g & IBV_EXP_ODP_SUPPORT_IMPLICIT) ? 1 : 0;
+            printf("[A]   ODP_SUPPORT_IMPLICIT : %s\n", cap_implicit ? "YES" : "no");
+#else
+            printf("[A]   ODP_SUPPORT_IMPLICIT : (name not in headers - cannot decode)\n");
+#endif
+            printf("[A] rc_odp_caps = 0x%x  ud_odp_caps = 0x%x\n",
+                   attr.odp_caps.per_transport_caps.rc_odp_caps,
+                   attr.odp_caps.per_transport_caps.ud_odp_caps);
+        } else {
+            printf("[A] ODP attributes not returned by the driver\n");
+        }
+    }
+#else
+    printf("[A] skipped: experimental query API not in headers\n");
+#endif
+
+    /* ---- B. explicit ODP registration (control test) --------------- */
+#ifdef HAVE_EXP_REG_MR
+    {
+        struct ibv_exp_reg_mr_in in;
+        memset(&in, 0, sizeof(in));
+        in.pd = pd; in.addr = buf; in.length = BUF_SIZE;
+        in.exp_access = IBV_EXP_ACCESS_ON_DEMAND | IBV_EXP_ACCESS_LOCAL_WRITE;
+        errno = 0;
+        struct ibv_mr *mr = ibv_exp_reg_mr(&in);
+        printf("[B] explicit ODP reg (1 MB)            : %s (errno=%d %s)\n",
+               mr ? "OK" : "FAILED", errno, mr ? "" : strerror(errno));
+        if (mr) ibv_dereg_mr(mr);
+    }
+
+    /* ---- C. IMPLICIT ODP registration (whole address space) -------- */
+    {
+#ifdef HAVE_EXP_IMPLICIT_MR_SIZE
+        size_t implicit_len = IBV_EXP_IMPLICIT_MR_SIZE;
+#else
+        size_t implicit_len = SIZE_MAX;
+#endif
+        struct ibv_exp_reg_mr_in in;
+        memset(&in, 0, sizeof(in));
+        in.pd = pd; in.addr = 0; in.length = implicit_len;
+        in.exp_access = IBV_EXP_ACCESS_ON_DEMAND | IBV_EXP_ACCESS_LOCAL_WRITE;
+        errno = 0;
+        struct ibv_mr *imr = ibv_exp_reg_mr(&in);
+        printf("[C] IMPLICIT ODP reg (local write)     : %s (errno=%d %s)\n",
+               imr ? "OK" : "FAILED", errno, imr ? "" : strerror(errno));
+        if (imr) {
+            reg_implicit = 1;
+            printf("[C]   lkey=0x%x rkey=0x%x length=0x%llx\n",
+                   imr->lkey, imr->rkey, (unsigned long long)imr->length);
+#if defined(HAVE_EXP_PREFETCH) && !defined(SAFE_MODE)
+            struct ibv_exp_prefetch_attr p;
+            memset(&p, 0, sizeof(p));
+            p.flags = IBV_EXP_PREFETCH_WRITE_ACCESS;
+            p.addr = buf; p.length = 4096;
+            int prc = ibv_exp_prefetch_mr(imr, &p);
+            printf("[D] prefetch 4 KB on implicit MR       : rc=%d %s\n", prc, prc ? strerror(prc > 0 ? prc : errno) : "OK");
+#else
+            printf("[D] prefetch test skipped (API not found or safe mode)\n");
+#endif
+            ibv_dereg_mr(imr);
+        }
+
+        /* C2: same, but also asking for remote read/write (paper Table I says
+           implicit ODP did NOT support RDMA read/write at the time). */
+        memset(&in, 0, sizeof(in));
+        in.pd = pd; in.addr = 0; in.length = implicit_len;
+        in.exp_access = IBV_EXP_ACCESS_ON_DEMAND | IBV_EXP_ACCESS_LOCAL_WRITE |
+                        IBV_EXP_ACCESS_REMOTE_WRITE | IBV_EXP_ACCESS_REMOTE_READ;
+        errno = 0;
+        struct ibv_mr *imr2 = ibv_exp_reg_mr(&in);
+        printf("[C2] IMPLICIT ODP reg (+remote rd/wr)  : %s (errno=%d %s)\n",
+               imr2 ? "OK" : "FAILED", errno, imr2 ? "" : strerror(errno));
+        if (imr2) ibv_dereg_mr(imr2);
+    }
+#else
+    printf("[B/C] skipped: ibv_exp_reg_mr / IBV_EXP_ACCESS_ON_DEMAND not in headers\n");
+#endif
+
+    /* ---- E. upstream-style API (rdma-core), if present -------------- */
+#ifdef HAVE_IBV_ACCESS_ON_DEMAND
+    {
+        errno = 0;
+        struct ibv_mr *u = ibv_reg_mr(pd, NULL, SIZE_MAX,
+                                      IBV_ACCESS_ON_DEMAND | IBV_ACCESS_LOCAL_WRITE);
+        printf("[E] upstream implicit reg (ibv_reg_mr): %s (errno=%d %s)\n",
+               u ? "OK" : "FAILED", errno, u ? "" : strerror(errno));
+        if (u) { reg_implicit = 1; ibv_dereg_mr(u); }
+    }
+#else
+    printf("[E] skipped: IBV_ACCESS_ON_DEMAND not in verbs.h (normal for MLNX_OFED 4.x)\n");
+#endif
+
+    /* ---- verdict ---------------------------------------------------- */
+    printf("\nVERDICT: capability_bit_implicit=%s  implicit_registration=%s\n",
+           cap_implicit == 1 ? "YES" : cap_implicit == 0 ? "NO" : "UNKNOWN",
+           reg_implicit ? "SUCCEEDED" : "FAILED");
+
+    free(buf);
+    ibv_dealloc_pd(pd);
+    ibv_close_device(ctx);
+    ibv_free_device_list(list);
+    return 0;
+}
+CEOF
+
+if gcc -std=gnu99 -O0 -Wall $DEFS odp_probe.c -o odp_probe -libverbs > build1.log 2>&1; then
+    echo "Build: OK (full)"
+else
+    echo "Build: full version FAILED - errors:"; cat build1.log
+    echo "Retrying in SAFE_MODE (prefetch test disabled)..."
+    if gcc -std=gnu99 -O0 -Wall $DEFS -DSAFE_MODE odp_probe.c -o odp_probe -libverbs > build2.log 2>&1; then
+        echo "Build: OK (safe mode)"
+    else
+        echo "Build: safe mode also FAILED - errors:"; cat build2.log
+    fi
+fi
+
+sec "8. C PROBE: run"
+if [ -x ./odp_probe ]; then ./odp_probe; else echo "probe not built - see section 7"; fi
+
+sec "9. OTHER LIMITS NEEDED LATER"
+echo "Locked memory limit (ulimit -l): $(ulimit -l)"
+echo "Cores on this node: $(nproc)"
+free -g | head -2
+echo "--- queue limits (read-only)"
+qstat -Qf workq 2>&1 | grep -i -E 'resources_max|resources_default|max_run|max_queued|enabled|started'
+echo "--- PBS version"
+qstat --version 2>&1 | head -2
+
+sec "10. INTERNET FROM THIS COMPUTE NODE (one HTTPS header request, no data sent)"
+if command -v curl >/dev/null; then
+    curl -s -I -m 10 -o /dev/null -w "mvapich.cse.ohio-state.edu -> HTTP %{http_code}\n" \
+         https://mvapich.cse.ohio-state.edu/ || echo "No internet access from compute node (curl failed)"
+else
+    echo "curl not installed"
+fi
+
+sec "DONE $(date)"
