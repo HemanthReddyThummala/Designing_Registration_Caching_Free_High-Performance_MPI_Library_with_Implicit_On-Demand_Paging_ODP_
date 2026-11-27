@@ -16,9 +16,15 @@
 RUN_TIMEOUT=600     # seconds; one benchmark run never takes longer than this
 
 pair_init() {
-    REPO="${PBS_O_WORKDIR:?run this from a PBS job}"
-    if [ ! -f "$REPO/build.sh" ] || [ ! -d "$REPO/src" ]; then
-        echo "ERROR: submit the job from the repository root (folder with build.sh and src/)."
+    # REPO_ROOT is resolved and validated by the job script before sourcing us;
+    # PBS_O_WORKDIR is only a last resort.
+    REPO="${REPO_ROOT:-${PBS_O_WORKDIR:-}}"
+    if [ -z "$REPO" ] || [ ! -f "$REPO/build.sh" ] || [ ! -d "$REPO/src" ]; then
+        echo "ERROR: repository root '$REPO' is not valid (needs build.sh and src/)."
+        return 1
+    fi
+    if [ -z "${PBS_JOBID:-}" ] || [ -z "${PBS_NODEFILE:-}" ]; then
+        echo "ERROR: not inside a PBS job (PBS_JOBID / PBS_NODEFILE unset)."
         return 1
     fi
     JOBTAG="${PBS_JOBID%%.*}"

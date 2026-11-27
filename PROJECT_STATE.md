@@ -85,8 +85,10 @@ Student: commit + push the new files, then on the cluster login node:
 cd /home/student4/BT2024105
 git clone https://github.com/HemanthReddyThummala/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_.git
 cd Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
-qsub cluster_scripts/02_verbs_experiments.pbs
+qsub -v REPO_DIR=$PWD cluster_scripts/02_verbs_experiments.pbs
 ```
-(if already cloned: `cd` into that folder, `git pull`, then `qsub ...`), then send back `results/verbs_<JOBID>/job_log.txt`
+(if already cloned: `cd` into that folder, `git pull`, then the `qsub -v ...` line), then send back `results/verbs_<JOBID>/job_log.txt`
+(if the job stops before creating the results folder, send the Torque output file `odp_verbs.o<JOBID>` instead).
+**Job 32978 failed before compilation** (helper script not found — working-directory problem, fixed in D-014; needs re-run)
 (and `results/verbs_<JOBID>/bin/build.log` if the build failed).
 Programs are built per job into `results/<name>_<JOBID>/bin/` (no shared `bin/` any more).

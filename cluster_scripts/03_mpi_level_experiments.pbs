@@ -11,7 +11,8 @@
 # Each scheme x 3 repetitions, sizes 1 B .. 4 MB, followed by a data-correctness check.
 #
 # Run AFTER job 02 has shown that the smoke tests pass.
-# Submit FROM THE REPOSITORY ROOT:   qsub cluster_scripts/03_mpi_level_experiments.pbs
+# Submit from the repository root (REPO_DIR tells the job where the code is):
+#     qsub -v REPO_DIR=$PWD cluster_scripts/03_mpi_level_experiments.pbs
 # Results: results/mpi_<JOBID>/
 #==============================================================================
 #PBS -N odp_mpi
@@ -21,10 +22,47 @@
 #PBS -j oe
 
 set -u
-cd "$PBS_O_WORKDIR" || exit 1
-source cluster_scripts/lib_pair.sh || { echo "submit from the repository root"; exit 1; }
+#------------------------------------------------------------------------------
+# Locate the repository root (same logic as job 02 - see comments there).
+#------------------------------------------------------------------------------
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+DIAG=$(mktemp /tmp/odp_diag.XXXXXX 2>/dev/null) || DIAG=""
+trap '[ -n "$DIAG" ] && rm -f "$DIAG"' EXIT
+d() { if [ -n "$DIAG" ]; then echo "$*" | tee -a "$DIAG"; else echo "$*"; fi; }
+d "===== job start $(date) on $(hostname) ====="
+d "PBS_JOBID       = ${PBS_JOBID:-<unset>}"
+d "PBS_O_WORKDIR   = ${PBS_O_WORKDIR:-<unset>}"
+d "REPO_DIR (-v)   = ${REPO_DIR:-<unset>}"
+d "initial pwd     = $(pwd)"
+REPO_ROOT=""
+for cand in "${REPO_DIR:-}" "${PBS_O_WORKDIR:-}" "${PBS_O_WORKDIR:+${PBS_O_WORKDIR}/..}" "$DEFAULT_REPO"; do
+    [ -n "$cand" ] || continue
+    if [ -f "$cand/build.sh" ] && [ -d "$cand/src" ] && [ -f "$cand/cluster_scripts/lib_pair.sh" ]; then
+        REPO_ROOT=$(cd "$cand" && pwd -P)
+        d "candidate $cand : OK"
+        break
+    fi
+    d "candidate $cand : rejected (build.sh=$([ -f "$cand/build.sh" ] && echo yes || echo no)," \
+      "src/=$([ -d "$cand/src" ] && echo yes || echo no)," \
+      "cluster_scripts/lib_pair.sh=$([ -f "$cand/cluster_scripts/lib_pair.sh" ] && echo yes || echo no))"
+done
+if [ -z "$REPO_ROOT" ]; then
+    d "ERROR: repository root not found on $(hostname). Stopping before any work."
+    d "       Fix: cd into the repository folder and submit with"
+    d "            qsub -v REPO_DIR=\$PWD cluster_scripts/03_mpi_level_experiments.pbs"
+    d "       (also check that /home is visible on compute nodes: $(ls -ld /home/student4/BT2024105 2>&1))"
+    exit 1
+fi
+cd "$REPO_ROOT" || { d "ERROR: cannot cd to $REPO_ROOT"; exit 1; }
+HELPER="$REPO_ROOT/cluster_scripts/lib_pair.sh"
+d "resolved repo   = $REPO_ROOT"
+d "pwd now         = $(pwd)"
+d "helper file     = $HELPER ($([ -f "$HELPER" ] && echo exists || echo MISSING))"
+# shellcheck source=lib_pair.sh
+source "$HELPER" || { d "ERROR: could not load $HELPER"; exit 1; }
 pair_init mpi || exit 1
 exec > >(tee -a "$OUT/job_log.txt") 2>&1
+[ -n "$DIAG" ] && cat "$DIAG"       # repeat the path diagnostics inside job_log.txt
 REPS=3
 
 bash build.sh "$BIN" || { echo "STOPPING: build failed (log: $BIN/build.log)"; exit 1; }

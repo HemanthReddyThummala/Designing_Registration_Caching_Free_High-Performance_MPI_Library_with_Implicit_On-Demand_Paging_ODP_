@@ -71,3 +71,12 @@ Newest entries at the bottom. Never delete old entries.
 2. **SSH fallback removed** from `cluster_scripts/lib_pair.sh`: the second node is reached only with `pbsdsh`; if pbsdsh is missing or fails, the job stops with a clear error and saves pbsdsh's messages to `results/<name>_<JOBID>/pbsdsh_test.log` (DECISIONS D-012).
 - Files changed: `cluster_scripts/lib_pair.sh`, `PROJECT_STATE.md`, `PROGRESS_LOG.md`, `DECISIONS.md`.
 - Tests performed: none (no execution allowed).
+
+## 2026-11-28 — Job 32978 (02_verbs_experiments.pbs) failed before compilation (run by student)
+- **PBS job ID:** 32978 (server `master.local`).
+- **Error (reported by student):** `/var/spool/pbs/mom_priv/jobs/32978.master.local.SC: line 29: cluster_scripts/lib_pair.sh: No such file or directory`.
+- **Analysis (assistant, static):** `cd "$PBS_O_WORKDIR"` succeeded (otherwise the script would have exited), so the job ran in an existing folder that is **not** the repository root. Torque executes a spool copy of the script (`.SC` file), so the script's own path cannot be used either. Probable causes (NOT VERIFIED): `qsub` typed outside the repository root, or a site qsub wrapper (outputs earlier appeared in `~/.pbs_route/output/`) changing the submit directory; the reported line number (29) does not match line 26 of our script, which also hints that the submitted script was modified/prepended by a wrapper.
+- **Fix:** `02_verbs_experiments.pbs` and `03_mpi_level_experiments.pbs` now resolve the repository root from candidates (`REPO_DIR` passed with `qsub -v`, `PBS_O_WORKDIR`, `PBS_O_WORKDIR/..`, documented clone path), validate it (`build.sh`, `src/`, `cluster_scripts/lib_pair.sh` must exist), print `PBS_O_WORKDIR`, `REPO_DIR`, initial pwd, every candidate with the reason it was rejected, the resolved root, pwd and helper existence, and stop with a clear message if none is valid. `lib_pair.sh` now uses the validated `REPO_ROOT` (and checks `PBS_JOBID`/`PBS_NODEFILE`). Resource requests, experiment steps and pbsdsh-only launching unchanged.
+- **New submit command:** `qsub -v REPO_DIR=$PWD cluster_scripts/02_verbs_experiments.pbs` (from the repository root).
+- Files changed: `cluster_scripts/02_verbs_experiments.pbs`, `cluster_scripts/03_mpi_level_experiments.pbs`, `cluster_scripts/lib_pair.sh`, the three documentation files.
+- Tests performed: static review only (no execution).

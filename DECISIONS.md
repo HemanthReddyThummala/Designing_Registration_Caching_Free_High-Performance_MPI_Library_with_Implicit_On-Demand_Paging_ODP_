@@ -114,6 +114,11 @@ Each decision: what, why, alternatives, why rejected. Never delete old entries â
 - Correct repository: `https://github.com/HemanthReddyThummala/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_.git`. The earlier reference `github.com/HemanthReddyThummala/Project` (PROGRESS_LOG 2026-11-27) was wrong; kept in the log as history, corrected here.
 - Job scripts use `$PBS_O_WORKDIR` (the folder `qsub` is run from), so they work in any clone folder name.
 
+## D-014 (2026-11-28): Do not trust the job's working directory (after job 32978)
+- **Decision:** job scripts locate the repository root explicitly: (1) `REPO_DIR` given with `qsub -v REPO_DIR=$PWD`, (2) `PBS_O_WORKDIR`, (3) `PBS_O_WORKDIR/..`, (4) `/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_`. The first candidate containing `build.sh`, `src/` and `cluster_scripts/lib_pair.sh` wins; otherwise the job stops before doing any work. All path facts are printed into the Torque output and repeated in `job_log.txt`.
+- **Why:** Torque runs a spool copy of the script (so `$0` is useless) and `PBS_O_WORKDIR` depends on where/how `qsub` was invoked (a site wrapper may alter it). Job 32978 proved that relying on it is fragile.
+- **Alternatives rejected:** hard-coding only the clone path (breaks if cloned elsewhere); `#PBS -d` (Torque-specific option to set the working dir, but still needs a hard-coded path and may be overridden by a wrapper).
+
 ## Known differences from the paper (so far)
 | Aspect | Paper | Ours | Effect |
 |---|---|---|---|
