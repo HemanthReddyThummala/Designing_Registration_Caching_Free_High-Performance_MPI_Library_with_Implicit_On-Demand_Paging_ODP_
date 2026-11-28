@@ -89,5 +89,17 @@ Newest entries at the bottom. Never delete old entries.
   - Static check: searched the three files for `<(`, `>(`, `source`, `RANDOM`, `[[`, `mapfile`, `local`, `${..//..}`, arrays, `declare`, `+=`, `<<<`, `$'..'`, `==` in tests, `echo -e`, `pipefail` → none left outside comments. `build.sh` is still started explicitly with `bash`, and remote commands with `/bin/bash -c`, so their bash features are unaffected.
 - **Tests performed:** none (static review only; not executed).
 - **Next action:** push; on cluster `git pull` and resubmit with `qsub -v REPO_DIR=$PWD cluster_scripts/02_verbs_experiments.pbs`.
+
+## 2026-11-28 — Job 32984 failed creating `results/` inside the repository (run by student)
+- **PBS job ID:** 32984. Repository resolution and the POSIX fixes worked up to `pair_init`.
+- **Error (reported by student):** `Permission denied` when creating the repository's `results/` directory. The job log showed the initial working directory as `/home/student3`.
+- **Student-verified on the login node:** `id` = uid=1008(student4) gid=1009(student4); `/home/student4` and `/home/student4/BT2024105` writable; `test -w .` succeeds in the repository.
+- **Analysis (assistant, static):** the only write into the repository was `mkdir -p "$REPO/results/<name>_<JOBID>"` in `lib_pair.sh: pair_init` (the per-job `bin/` is inside that folder). The job therefore ran with an identity or environment that cannot write the repository. An initial directory of `/home/student3` suggests the job runs as a different account or with a different `HOME` (e.g. via the site's qsub wrapper / `.pbs_route`). **NOT VERIFIED** — the new diagnostics will show it.
+- **Fix:**
+  - `lib_pair.sh: pair_init` no longer writes into the repository. Results (and the per-job build) go to `<base>/<name>_<JOBID>/`, where `<base>` is the first writable one of: `RESULTS_BASE` (given via `qsub -v`), `$HOME/odp_results`, `<passwd home of the job user>/odp_results`. Node-local paths (`/tmp`, `/var/tmp`, `/dev/shm`) are refused. The existing pbsdsh test (node B writes `$OUT/.launch_test`) now also serves as the check that node B can see and write the results folder; its error message says so. The chosen path is printed as `RESULTS FOLDER = ...`.
+  - `02_verbs_experiments.pbs`, `03_mpi_level_experiments.pbs`: before any output folder is created they print `id`, `whoami`, `HOME`, `pwd`, `test -w $HOME`, `test -w $REPO_DIR`, `test -w $REPO_ROOT`, the passwd home of the job user, and `RESULTS_BASE`. These lines go to the Torque output file and are repeated in `job_log.txt`.
+  - Nothing else changed: no change to the C sources, `build.sh`, PBS resource requests or experiment steps. No sudo/chmod. pbsdsh remains the only remote launcher.
+- **Tests performed:** none (static review only).
+- **Open question for next run:** if `id` in the job shows a user other than student4, results will be in that account's home. The student may not be able to read them from the student4 login. In that case, decide together (e.g. `RESULTS_BASE` on a folder both can use, or ask the admins how the wrapper maps accounts).
 - Files changed: `cluster_scripts/02_verbs_experiments.pbs`, `cluster_scripts/03_mpi_level_experiments.pbs`, `cluster_scripts/lib_pair.sh`, the three documentation files.
 - Tests performed: static review only (no execution).

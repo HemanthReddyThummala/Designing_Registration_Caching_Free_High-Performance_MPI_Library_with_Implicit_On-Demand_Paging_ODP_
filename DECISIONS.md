@@ -94,7 +94,7 @@ Each decision: what, why, alternatives, why rejected. Never delete old entries â
 - Assistant never executes anything locally or on the cluster; writes code + exact commands; student pushes to GitHub, pulls on cluster, runs, returns output.
 
 ## D-011 (2026-11-28): Decisions from the static code review
-- **Per-job build directory** (`results/<name>_<JOBID>/bin`): the exact binary used for each result is kept next to the results (reproducibility) and concurrent jobs cannot interfere.
+- **Per-job build directory** (`results/<name>_<JOBID>/bin` â€” location SUPERSEDED by D-016: now `$HOME/odp_results/<name>_<JOBID>/bin`): the exact binary used for each result is kept next to the results (reproducibility) and concurrent jobs cannot interfere.
 - **Fail fast instead of hanging:** 180 s accept timeout, 600 s per-run timeout, leftover server stopped 60 s after client exit. A failed run is reported as "PROBLEM" in `job_log.txt` and in `errors.csv`, never silently skipped.
 - **Credit headroom 128** (was 64): avoids RNR retries caused by our own flow control; RNR delays must come only from ODP page faults, which is what the paper studies.
 - **Fig. 5 buffers kept alive:** each message size uses never-before-used pages, as the paper intends ("allocate separate buffers for each message size").
@@ -123,6 +123,12 @@ Each decision: what, why, alternatives, why rejected. Never delete old entries â
 - **Evidence:** job 32981 failed on process substitution with a bash-style error â†’ the job shell is bash in POSIX/sh mode (ðŸ”µ inferred from the error text, not verified directly).
 - **Decision:** everything the job shell parses (`02/03 *.pbs`, `lib_pair.sh`) uses POSIX shell only. Bash is used only where it is invoked explicitly (`bash build.sh`, `pbsdsh ... /bin/bash -c`).
 - **Alternative not chosen:** adding `#PBS -S /bin/bash`. It may also work, but the student asked for syntax compatible with the available shell, and POSIX code works under either shell.
+
+## D-016 (2026-11-28): Results are stored outside the git repository (after job 32984)
+- **Decision:** jobs only READ the repository. All output (results, per-job binaries, logs) goes to `$HOME/odp_results/<name>_<JOBID>/` (or `RESULTS_BASE` given with `qsub -v`, or the passwd home of the job user). This supersedes D-011's "results/<name>_<JOBID> inside the repository".
+- **Why:** job 32984 could not write inside the repository although the login account can. Keeping output out of git also prevents accidental commits of large raw data and conflicts on `git pull`.
+- **Shared-storage requirement:** the results folder must be visible on both nodes (client on node B writes its file there). Node-local paths are refused, and the pbsdsh start-up test verifies node B can write the folder before any benchmark runs.
+- **Consequence for analysis:** `analysis/collect.py` takes any folder path, so it is used as `python analysis/collect.py ~/odp_results/verbs_<JOBID>` (or on copies of these folders downloaded to the laptop).
 
 ## Known differences from the paper (so far)
 | Aspect | Paper | Ours | Effect |

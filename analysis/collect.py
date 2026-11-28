@@ -3,8 +3,9 @@
 collect.py - turn raw benchmark outputs into CSV tables.
 
 Usage (works with Python 2.7 and 3.x, no extra packages):
-    python analysis/collect.py results/verbs_12345 results/mpi_12346 ...
-    python analysis/collect.py results/*          (all result folders)
+    python analysis/collect.py ~/odp_results/verbs_12345 ~/odp_results/mpi_12346 ...
+    python analysis/collect.py ~/odp_results/*    (all result folders)
+(result folders live outside the repository - see DECISIONS D-016)
 
 Writes into analysis/csv/:
     verbs_lat.csv, verbs_bw.csv, verbs_iter.csv, reg.csv, probe.csv,

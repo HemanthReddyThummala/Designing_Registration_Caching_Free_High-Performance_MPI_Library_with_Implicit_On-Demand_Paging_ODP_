@@ -9,8 +9,10 @@
 #   - node B = second distinct node; the client is started there ONLY with
 #     `pbsdsh` (Torque's own task launcher). SSH is deliberately NOT used.
 #     If pbsdsh does not work, the job stops with a clear error.
-# Every job writes ONLY into its own new folder results/<name>_<JOBID>/
-# (programs are built into results/<name>_<JOBID>/bin).
+# Every job writes ONLY into its own new folder <results base>/<name>_<JOBID>/
+# where <results base> is normally $HOME/odp_results (NOT inside the git
+# repository, which the job may not be allowed to write - job 32984).
+# Programs are built into <that folder>/bin. The repository is only read.
 #
 # PORTABILITY (job 32981): the job shell on this cluster runs in POSIX "sh"
 # mode, so this file uses POSIX shell only: no process substitution, no
@@ -32,13 +34,44 @@ pair_init() {
         return 1
     fi
     JOBTAG="${PBS_JOBID%%.*}"
-    OUT="$REPO/results/$1_$JOBTAG"
+
+    # ---- where to store results (job 32984: the repository was NOT writable
+    # from the job). Results are kept OUTSIDE the git repository, in a shared,
+    # writable home folder. Candidates, first writable one wins:
+    #   1. RESULTS_BASE given explicitly:  qsub -v REPO_DIR=$PWD,RESULTS_BASE=/path ...
+    #   2. $HOME/odp_results                (HOME of the PBS job)
+    #   3. <home of the job's account from the passwd database>/odp_results
+    # Node-local locations (/tmp, /var/tmp, /dev/shm) are refused: node B must
+    # be able to write into the same folder (checked below with pbsdsh).
+    _pi_user=$(id -un 2>/dev/null)
+    _pi_pwhome=$(getent passwd "$_pi_user" 2>/dev/null | cut -d: -f6)
+    RESULTS_BASE_USED=""
+    for _pi_b in "${RESULTS_BASE:-}" "${HOME:+$HOME/odp_results}" "${_pi_pwhome:+$_pi_pwhome/odp_results}"; do
+        [ -n "$_pi_b" ] || continue
+        case "$_pi_b" in
+            /tmp|/tmp/*|/var/tmp|/var/tmp/*|/dev/shm|/dev/shm/*)
+                echo "output base $_pi_b : rejected (node-local, not visible on node B)"; continue ;;
+        esac
+        if mkdir -p "$_pi_b" 2>/dev/null && [ -w "$_pi_b" ]; then
+            RESULTS_BASE_USED=$_pi_b
+            echo "output base $_pi_b : OK (writable)"
+            break
+        fi
+        echo "output base $_pi_b : not writable / cannot be created"
+    done
+    if [ -z "$RESULTS_BASE_USED" ]; then
+        echo "ERROR: no writable shared folder for results (job user: $_pi_user, HOME=${HOME:-<unset>})."
+        echo "       Fix: qsub -v REPO_DIR=\$PWD,RESULTS_BASE=<a folder you own on /home> ..."
+        return 1
+    fi
+    OUT="$RESULTS_BASE_USED/$1_$JOBTAG"
     if [ -e "$OUT" ]; then
         echo "ERROR: $OUT already exists - refusing to overwrite earlier results."
         return 1
     fi
-    mkdir -p "$OUT" || return 1
+    mkdir -p "$OUT" || { echo "ERROR: cannot create $OUT"; return 1; }
     BIN="$OUT/bin"
+    echo "RESULTS FOLDER  = $OUT"
 
     # distinct node names, in sorted order (same result as before: 1st and 2nd)
     NODE_A=$(sort -u "$PBS_NODEFILE" | sed -n '1p')
@@ -67,7 +100,9 @@ pair_init() {
     rm -f "$OUT/.launch_test"
     pbsdsh -h "$NODE_B" /bin/bash -c "hostname > '$OUT/.launch_test'" > "$OUT/pbsdsh_test.log" 2>&1
     if [ ! -s "$OUT/.launch_test" ]; then
-        echo "ERROR: pbsdsh could not start a process on $NODE_B. Stopping (SSH is not used)."
+        echo "ERROR: the test task on $NODE_B did not write $OUT/.launch_test. Stopping (SSH is not used)."
+        echo "       Either pbsdsh could not start a process on $NODE_B, or $NODE_B cannot"
+        echo "       see/write the results folder (it must be on shared storage, e.g. /home)."
         echo "       pbsdsh messages:"; cat "$OUT/pbsdsh_test.log"
         return 1
     fi

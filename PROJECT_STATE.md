@@ -69,7 +69,7 @@ Legend: ✅ VERIFIED (saved output in project) · 🟡 REPORTED (by student, evi
 None yet. **No measurements exist.**
 
 ## Pending work
-- [ ] Student: push, pull on cluster, submit job 02, send back `results/verbs_<JOBID>/` (or at least `job_log.txt`).
+- [ ] Student: push, pull on cluster, submit job 02, send back `$HOME/odp_results/verbs_<JOBID>/job_log.txt` (or the Torque output file if the job stops early).
 - [ ] Fix any compile/runtime problems reported by job 02.
 - [ ] Run job 03 (MPI-level schemes).
 - [ ] Run collect.py + plot.py, compare with paper, write final report.
@@ -87,9 +87,15 @@ git clone https://github.com/HemanthReddyThummala/Designing_Registration_Caching
 cd Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
 qsub -v REPO_DIR=$PWD cluster_scripts/02_verbs_experiments.pbs
 ```
-(if already cloned: `cd` into that folder, `git pull`, then the `qsub -v ...` line), then send back `results/verbs_<JOBID>/job_log.txt`
+(if already cloned: `cd` into that folder, `git pull`, then the `qsub -v ...` line), then send back `$HOME/odp_results/verbs_<JOBID>/job_log.txt`
 (if the job stops before creating the results folder, send the Torque output file `odp_verbs.o<JOBID>` instead).
 **Job 32978 failed before compilation** (helper script not found — working-directory problem, fixed in D-014; needs re-run)
 **Job 32981 failed in lib_pair.sh** (repository found OK; bash-only syntax rejected by the sh-mode job shell — fixed in D-015; needs re-run)
-(and `results/verbs_<JOBID>/bin/build.log` if the build failed).
-Programs are built per job into `results/<name>_<JOBID>/bin/` (no shared `bin/` any more).
+**Job 32984 failed: Permission denied creating `results/` inside the repository** (job started in `/home/student3` — identity/HOME of the job under investigation). Fixed in D-016: **results now go to `$HOME/odp_results/<name>_<JOBID>/`** (exact path printed as `RESULTS FOLDER = ...` in the job output), never into the repository.
+
+### Where results are (from now on)
+- Verbs job: `$HOME/odp_results/verbs_<JOBID>/` — contains `job_log.txt`, `bin/` (+ `build.log`), all `*.server.txt` / `*.client.txt`.
+- MPI-level job: `$HOME/odp_results/mpi_<JOBID>/`.
+- `$HOME` here means the HOME of the PBS job (printed in the job output); normally `/home/student4`.
+(and `$HOME/odp_results/verbs_<JOBID>/bin/build.log` if the build failed).
+Programs are built per job into `$HOME/odp_results/<name>_<JOBID>/bin/` (no shared `bin/`, nothing written into the repository).

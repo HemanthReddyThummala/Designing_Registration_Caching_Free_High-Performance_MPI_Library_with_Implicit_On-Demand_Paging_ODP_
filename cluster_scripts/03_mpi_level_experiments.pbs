@@ -13,7 +13,8 @@
 # Run AFTER job 02 has shown that the smoke tests pass.
 # Submit from the repository root (REPO_DIR tells the job where the code is):
 #     qsub -v REPO_DIR=$PWD cluster_scripts/03_mpi_level_experiments.pbs
-# Results: results/mpi_<JOBID>/
+# Results: $HOME/odp_results/mpi_<JOBID>/  (outside the repository; the exact
+#          path is printed as "RESULTS FOLDER" in the job output)
 #==============================================================================
 #PBS -N odp_mpi
 #PBS -q workq
@@ -58,6 +59,17 @@ HELPER="$REPO_ROOT/cluster_scripts/lib_pair.sh"
 d "resolved repo   = $REPO_ROOT"
 d "pwd now         = $(pwd)"
 d "helper file     = $HELPER ($([ -f "$HELPER" ] && echo exists || echo MISSING))"
+# ---- account / permission diagnostics, BEFORE any output folder is created (job 32984)
+d "----- account / permissions on $(hostname) -----"
+d "id              = $(id 2>&1)"
+d "whoami          = $(whoami 2>&1)"
+d "HOME            = ${HOME:-<unset>}"
+d "pwd             = $(pwd)"
+d "test -w HOME    = $(if [ -n "${HOME:-}" ] && test -w "$HOME"; then echo yes; else echo NO; fi)"
+d "test -w REPO_DIR= $(if [ -n "${REPO_DIR:-}" ] && test -w "$REPO_DIR"; then echo yes; elif [ -z "${REPO_DIR:-}" ]; then echo '<REPO_DIR unset>'; else echo NO; fi)"
+d "test -w REPO_ROOT=$(if test -w "$REPO_ROOT"; then echo yes; else echo NO; fi)  (only read access is needed now)"
+d "passwd home     = $(getent passwd "$(id -un 2>/dev/null)" 2>/dev/null | cut -d: -f6)"
+d "RESULTS_BASE(-v)= ${RESULTS_BASE:-<unset>}"
 # POSIX "." instead of bash "source" (job shell runs in sh mode - job 32981)
 . "$HELPER" || { d "ERROR: could not load $HELPER"; exit 1; }
 pair_init mpi || exit 1
