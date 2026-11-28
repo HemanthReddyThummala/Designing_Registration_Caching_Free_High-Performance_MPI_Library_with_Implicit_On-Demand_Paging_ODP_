@@ -100,6 +100,22 @@ Newest entries at the bottom. Never delete old entries.
   - `02_verbs_experiments.pbs`, `03_mpi_level_experiments.pbs`: before any output folder is created they print `id`, `whoami`, `HOME`, `pwd`, `test -w $HOME`, `test -w $REPO_DIR`, `test -w $REPO_ROOT`, the passwd home of the job user, and `RESULTS_BASE`. These lines go to the Torque output file and are repeated in `job_log.txt`.
   - Nothing else changed: no change to the C sources, `build.sh`, PBS resource requests or experiment steps. No sudo/chmod. pbsdsh remains the only remote launcher.
 - **Tests performed:** none (static review only).
-- **Open question for next run:** if `id` in the job shows a user other than student4, results will be in that account's home. The student may not be able to read them from the student4 login. In that case, decide together (e.g. `RESULTS_BASE` on a folder both can use, or ask the admins how the wrapper maps accounts).
+- **Open question for next run (answered by job 33086, see below):** if `id` in the job shows a user other than student4, results will be in that account's home. The student may not be able to read them from the student4 login. In that case, decide together (e.g. `RESULTS_BASE` on a folder both can use, or ask the admins how the wrapper maps accounts).
+
+## 2026-11-28 — Job 33086 (02_verbs_experiments.pbs) failed at the pbsdsh shared-storage test (run by student)
+- **PBS job ID:** 33086. Reached the new output-directory logic.
+- **Facts from the job output (reported by student, ✅ VERIFIED by job output):**
+  - job identity: **`student3` (uid=1004, gid=1004)**, `HOME=/home/student3` — jobs submitted from the student4 login run as student3 on this cluster;
+  - results folder chosen: `/home/student3/odp_results/verbs_33086`;
+  - nodes: `compute00.local`, `compute01.local`;
+  - pbsdsh error: `invalid option -- 'h'`; this cluster's pbsdsh usage: `pbsdsh [-n node_index][-s][-v][-o] -- program [args...]`.
+- **Fix (`cluster_scripts/lib_pair.sh` only):**
+  - node selection: `NODE_A` = the node the job script runs on (matched in `$PBS_NODEFILE`; previously the alphabetically first node, which is not guaranteed to be the server node); `NODE_B` = host of the first `$PBS_NODEFILE` line that belongs to another node; `NODE_B_INDEX` = that line number − 1. The slot count per node (`uniq -c $PBS_NODEFILE`) is printed.
+  - all remote launches now use `pbsdsh -n <NODE_B_INDEX> -s -- /bin/bash -c "<command>"` (launch test and `run_remote`; the job scripts only use `run_remote`). No `-h`, no SSH.
+  - launch/shared-storage test: the pbsdsh task writes its `hostname` into `<results folder>/.launch_test`; node A waits up to 10 s (NFS delay) for the file, then checks that the hostname in it is NODE_B (so a wrong index is detected, not silently used). pbsdsh exit code and messages are saved in `pbsdsh_test.log` and printed on failure.
+  - Job scripts, C sources, build.sh, PBS resource requests and experiment steps unchanged. Results stay outside the repository; identity/results diagnostics unchanged.
+- **Static check:** every `pbsdsh` call in `cluster_scripts/` uses only `-n`, `-s`, `--` (2 call sites, both in lib_pair.sh). POSIX syntax kept (awk/sed/uniq/cut only).
+- **Tests performed:** none (static review only).
+- **Open issue (not fixed, needs student decision):** because jobs run as **student3**, results are written to `/home/student3/odp_results/...`. Whether the student4 login can read that folder is unknown — check with `ls -ld /home/student3 /home/student3/odp_results` on the login node.
 - Files changed: `cluster_scripts/02_verbs_experiments.pbs`, `cluster_scripts/03_mpi_level_experiments.pbs`, `cluster_scripts/lib_pair.sh`, the three documentation files.
 - Tests performed: static review only (no execution).

@@ -73,15 +73,28 @@ pair_init() {
     BIN="$OUT/bin"
     echo "RESULTS FOLDER  = $OUT"
 
-    # distinct node names, in sorted order (same result as before: 1st and 2nd)
-    NODE_A=$(sort -u "$PBS_NODEFILE" | sed -n '1p')
-    NODE_B=$(sort -u "$PBS_NODEFILE" | sed -n '2p')
-    echo "job=$PBS_JOBID nodeA=$NODE_A nodeB=$NODE_B repo=$REPO out=$OUT"
-    if [ -z "$NODE_A" ] || [ -z "$NODE_B" ]; then
-        echo "ERROR: the job got only one node; two different nodes are required."
-        echo "       contents of PBS_NODEFILE ($PBS_NODEFILE):"; sort -u "$PBS_NODEFILE"
+    # ---- node selection (job 33086: this cluster's pbsdsh has no -h option;
+    # usage is  pbsdsh [-n node_index][-s][-v][-o] -- program [args...] ).
+    # $PBS_NODEFILE has one line per allocated slot (ppn), in the same order as
+    # the task/node indices pbsdsh -n uses (index = line number - 1).
+    #   NODE_A = the node this job script runs on (the server runs here)
+    #   NODE_B = host of the FIRST line that belongs to a different node;
+    #            NODE_B_INDEX = that line number - 1  (used with pbsdsh -n)
+    # The launch test below checks that index really lands on NODE_B.
+    LOCAL_SHORT=$(hostname | cut -d. -f1)
+    NODE_A=$(awk -v s="$LOCAL_SHORT" '{ n=$1; sub(/\..*/, "", n); if (n == s) { print $1; exit } }' "$PBS_NODEFILE")
+    [ -n "$NODE_A" ] || NODE_A=$(hostname)
+    NODE_B_LINE=$(awk -v s="$LOCAL_SHORT" '{ n=$1; sub(/\..*/, "", n); if (n != s) { print NR; exit } }' "$PBS_NODEFILE")
+    echo "PBS_NODEFILE    = $PBS_NODEFILE  (slots per node below)"
+    uniq -c "$PBS_NODEFILE" | sed 's/^/                  /'
+    if [ -z "$NODE_B_LINE" ]; then
+        echo "ERROR: the job got only one node ($LOCAL_SHORT); two different nodes are required."
         return 1
     fi
+    NODE_B=$(sed -n "${NODE_B_LINE}p" "$PBS_NODEFILE")
+    NODE_B_INDEX=$(( NODE_B_LINE - 1 ))
+    NODE_B_SHORT=$(echo "$NODE_B" | cut -d. -f1)
+    echo "job=$PBS_JOBID nodeA=$NODE_A (local) nodeB=$NODE_B (pbsdsh index $NODE_B_INDEX) repo=$REPO out=$OUT"
 
     # TCP ports for the setup connection: derived from the job number (no $RANDOM
     # in POSIX sh). Each job gets its own block of 100 ports (a job makes < 60
@@ -97,16 +110,30 @@ pair_init() {
         echo "       This job needs pbsdsh to start the client on the second node; SSH is not used."
         return 1
     fi
+    # ---- shared-storage + launcher test: a task started on NODE_B with pbsdsh
+    # writes its hostname into the results folder; NODE_A must then see that
+    # file and the hostname must be NODE_B (proves index, launcher and storage).
     rm -f "$OUT/.launch_test"
-    pbsdsh -h "$NODE_B" /bin/bash -c "hostname > '$OUT/.launch_test'" > "$OUT/pbsdsh_test.log" 2>&1
+    echo "launch test     : pbsdsh -n $NODE_B_INDEX -s -- /bin/bash -c 'hostname > $OUT/.launch_test'"
+    pbsdsh -n "$NODE_B_INDEX" -s -- /bin/bash -c "hostname > '$OUT/.launch_test'" > "$OUT/pbsdsh_test.log" 2>&1
+    _pi_rc=$?
+    _pi_i=0                                     # allow a few seconds for NFS to show the file
+    while [ ! -s "$OUT/.launch_test" ] && [ $_pi_i -lt 10 ]; do sleep 1; _pi_i=$(( _pi_i + 1 )); done
     if [ ! -s "$OUT/.launch_test" ]; then
-        echo "ERROR: the test task on $NODE_B did not write $OUT/.launch_test. Stopping (SSH is not used)."
-        echo "       Either pbsdsh could not start a process on $NODE_B, or $NODE_B cannot"
-        echo "       see/write the results folder (it must be on shared storage, e.g. /home)."
+        echo "ERROR: the test task did not create $OUT/.launch_test (pbsdsh exit code $_pi_rc). Stopping (SSH is not used)."
+        echo "       Either pbsdsh could not start a process at index $NODE_B_INDEX ($NODE_B), or that node"
+        echo "       cannot see/write the results folder (it must be on shared storage, e.g. /home)."
         echo "       pbsdsh messages:"; cat "$OUT/pbsdsh_test.log"
         return 1
     fi
-    echo "remote launcher: pbsdsh (test on $(cat "$OUT/.launch_test") OK)"
+    _pi_seen=$(head -1 "$OUT/.launch_test")
+    if [ "$(echo "$_pi_seen" | cut -d. -f1)" != "$NODE_B_SHORT" ]; then
+        echo "ERROR: pbsdsh index $NODE_B_INDEX ran on '$_pi_seen', expected '$NODE_B'. Stopping."
+        echo "       (node-index order differs from PBS_NODEFILE order on this cluster)"
+        echo "       pbsdsh messages:"; cat "$OUT/pbsdsh_test.log"
+        return 1
+    fi
+    echo "remote launcher : pbsdsh -n $NODE_B_INDEX OK - file written on $_pi_seen, read on $(hostname) in $OUT"
 }
 
 next_port() {    # sets PORT to a fresh port number for one run
@@ -115,7 +142,8 @@ next_port() {    # sets PORT to a fresh port number for one run
 }
 
 run_remote() {   # run_remote "<shell command>"  (runs on NODE_B via pbsdsh, waits for it)
-    pbsdsh -h "$NODE_B" /bin/bash -c "$1"
+    # supported syntax here: pbsdsh [-n node_index][-s][-v][-o] -- program [args...]
+    pbsdsh -n "$NODE_B_INDEX" -s -- /bin/bash -c "$1"
 }
 
 # stop the local server if it is still running 60 s after the client ended

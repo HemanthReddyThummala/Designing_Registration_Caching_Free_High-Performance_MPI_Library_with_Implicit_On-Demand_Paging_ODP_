@@ -96,6 +96,8 @@ qsub -v REPO_DIR=$PWD cluster_scripts/02_verbs_experiments.pbs
 ### Where results are (from now on)
 - Verbs job: `$HOME/odp_results/verbs_<JOBID>/` — contains `job_log.txt`, `bin/` (+ `build.log`), all `*.server.txt` / `*.client.txt`.
 - MPI-level job: `$HOME/odp_results/mpi_<JOBID>/`.
-- `$HOME` here means the HOME of the PBS job (printed in the job output); normally `/home/student4`.
+- `$HOME` here means the HOME of the PBS job (printed in the job output). **✅ Job 33086 showed jobs run as `student3`, so results are in `/home/student3/odp_results/<name>_<JOBID>/`.** Whether the student4 login can read them is still open (D-018).
+
+**Job 33086 failed at the pbsdsh shared-storage test** (`pbsdsh: invalid option -- 'h'`). Fixed in D-017: node B is now reached with `pbsdsh -n <index> -s -- ...`, index taken from `$PBS_NODEFILE` and verified by the launch test. Needs re-run.
 (and `$HOME/odp_results/verbs_<JOBID>/bin/build.log` if the build failed).
 Programs are built per job into `$HOME/odp_results/<name>_<JOBID>/bin/` (no shared `bin/`, nothing written into the repository).

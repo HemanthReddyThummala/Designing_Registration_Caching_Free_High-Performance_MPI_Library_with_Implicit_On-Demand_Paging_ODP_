@@ -130,6 +130,16 @@ Each decision: what, why, alternatives, why rejected. Never delete old entries �
 - **Shared-storage requirement:** the results folder must be visible on both nodes (client on node B writes its file there). Node-local paths are refused, and the pbsdsh start-up test verifies node B can write the folder before any benchmark runs.
 - **Consequence for analysis:** `analysis/collect.py` takes any folder path, so it is used as `python analysis/collect.py ~/odp_results/verbs_<JOBID>` (or on copies of these folders downloaded to the laptop).
 
+## D-017 (2026-11-28): pbsdsh by node index (after job 33086)
+- **Evidence:** this cluster's `pbsdsh` rejects `-h`; usage `pbsdsh [-n node_index][-s][-v][-o] -- program [args...]` (✅ job 33086 output).
+- **Decision:** node B is addressed by its index: the 0-based line number of its first entry in `$PBS_NODEFILE`. Every launch is `pbsdsh -n <index> -s -- /bin/bash -c "<cmd>"`. NODE_A is the node the job script actually runs on. Supersedes the `pbsdsh -h <host>` form in D-009/D-012 (the pbsdsh-only policy of D-012 remains).
+- **Assumption, guarded:** Torque's node index order = `$PBS_NODEFILE` line order (🔵 ASSUMED). The launch test verifies it on every job by checking which host actually wrote the test file; a mismatch stops the job instead of running the client on the wrong node.
+- **Why `-s`:** student-specified form; with a single `-n` target it has no effect on parallelism.
+
+## D-018 (2026-11-28): Jobs run as student3 (fact, consequences)
+- **Fact (✅ job 33086):** jobs submitted from the student4 login execute as `student3` (uid 1004) with `HOME=/home/student3`.
+- **Consequences:** (1) the repository in `/home/student4/...` is readable but not writable by jobs → results must stay outside it (D-016); (2) results go to `/home/student3/odp_results/<name>_<JOBID>/`; (3) the student4 login may or may not be able to read them — **open, to be checked**. No permission changes are made by our scripts.
+
 ## Known differences from the paper (so far)
 | Aspect | Paper | Ours | Effect |
 |---|---|---|---|
