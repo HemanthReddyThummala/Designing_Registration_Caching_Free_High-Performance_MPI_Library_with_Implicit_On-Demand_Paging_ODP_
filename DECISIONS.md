@@ -175,11 +175,18 @@ Each decision: what, why, alternatives, why rejected. Never delete old entries �
 - Contents (read): OS/kernel, CPU, memory, PCI devices, full `ibv_devinfo -v`, OFED packages, driver info. **No passwords, keys, tokens, IP addresses or user names.** Contains hardware identifiers: node/system-image GUIDs, port GID, LIDs, hostname `compute00.local`, module signing-key fingerprint (public).
 - Recommendation: commit a sanitised copy (`evidence/system_audit_output.sanitized.txt`) with GUID/GID lines replaced by `<redacted>`; keep the original only on the cluster. Same rule for job logs (redact user/home paths if the report is published).
 
+## D-024 (2026-12-01): Interpretation rules for job 34026 (verbs-level results)
+- **Link speed correction:** `active_speed: 10.0 Gbps` is per lane; with 4X the link signals 40 Gb/s. Measured verbs peak 3 966 MB/s (pin, 1 MB). Paper EDR ≈ 11.8 GB/s → our link is ≈ 3× slower, not 12×.
+- **Our verbs harness has a fixed overhead vs. perftest** (2.33 µs vs 1.06 µs at 2 B; 22.5 vs 19.4 µs at 64 KB; 270.2 vs 267.5 µs at 1 MB). Reasons (by design): no inline sends (HCA must read the buffer so ODP faults are exercised), every send is signalled and waited for on both sides, one timer read per iteration. Comparisons **between memory modes inside our harness are valid** (identical code path); absolute small-message latency must be quoted from perftest, not from our harness.
+- **"Implicit" in job 34026 means:** the MLNX_OFED driver accepted an implicit (whole-address-space) registration on a device that does not advertise `ODP_SUPPORT_IMPLICIT`, and transfers through that key were served by ODP page faults (sysfs counters: 1 fault event, size/4 KB pages per side). Report as "implicit registration accepted and functional on this system", not "vendor-supported implicit ODP".
+- **Average vs. median:** with 0 warm-up iterations (paper method) the 1000-iteration *average* includes the one-time page-fault cost (~1.5–2.5 ms → +1.5–2.5 µs on the average); the *median* removes it. Both are reported.
+- **Clock note:** compute-node clocks were ~38 min behind the login node during job 34026 (job log 20:43–20:46, file times 21:21–21:24). Only relative times inside a node are used, so measurements are unaffected.
+
 ## Known differences from the paper (so far)
 | Aspect | Paper | Ours | Effect |
 |---|---|---|---|
 | HCA | ConnectX-4 EDR (MT4115) | Connect-IB (MT27600) 🟡 | Implicit-ODP support on Connect-IB **unknown** |
-| Link speed | 100 Gb/s EDR | 4X 10 Gb/s (SDR) 🟡 | ~10× lower bandwidth; absolute numbers not comparable |
+| Link speed | 100 Gb/s EDR (~11.8 GB/s measured in paper) | 4X × 10 Gb/s per lane (40 Gb/s signalling); **measured peak 3 966 MB/s** (job 34026). ~~"SDR, ~1 GB/s"~~ was a misreading of `active_speed` (per lane) — corrected 2026-12-01 | ~3× lower bandwidth; absolute numbers not comparable |
 | OFED | MLNX_OFED 3.4-2.0.0 | MLNX_OFED 4.3-1.0.1.0 🟡 | API (experimental verbs) should be similar; to verify |
 | Nodes / cores | 16 × 28 = 448 | 8 × 20 = 160 🟡 | 256-process runs impossible; 128 possible at most |
 | MPI | authors' modified MVAPICH2 (unreleased) | own 2-process messaging layer implementing the 4 schemes (D-005) | protocol-level results only; no applications |
@@ -187,4 +194,4 @@ Each decision: what, why, alternatives, why rejected. Never delete old entries �
 | Process count | 128 / 256 | 2 (one per node) | point-to-point only |
 
 ## Known limitations
-- Absolute performance numbers will never be directly comparable to the paper (different HCA generation and 10× slower link). Only trends (Pin-down vs ODP, Basic vs Optimal) can be compared.
+- Absolute performance numbers will never be directly comparable to the paper (different HCA generation and ~3× slower link — corrected from "10×" on 2026-12-01). Only trends (Pin-down vs ODP, Basic vs Optimal) can be compared.

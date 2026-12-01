@@ -1,6 +1,6 @@
 # PROJECT STATE
 
-_Last updated: 2026-12-01 (assistant) — after reading job 33090's PBS output file and investigating the qsub wrapper. Main status record (history: PROGRESS_LOG.md, reasons: DECISIONS.md, consolidated context: CHATGPT_HANDOVER.md)._
+_Last updated: 2026-12-01 (assistant) — D-022 implemented, job 34026 (verbs experiments) completed and analysed. Main status record (history: PROGRESS_LOG.md, reasons: DECISIONS.md, consolidated context: CHATGPT_HANDOVER.md)._
 
 ## Reproduction objective
 Reproduce and evaluate, as faithfully as our cluster allows, the HiPC 2017 paper
@@ -38,7 +38,9 @@ Legend: ✅ VERIFIED (raw output read by the assistant from the cluster) · 🟢
 | Direct submission with `/opt/pbs/bin/qsub` as student4 | unknown (queue ACLs not visible to users) | ❓ needs a test job (approval) |
 | OS / kernel / OFED | CentOS 7.4.1708 / 3.10.0-693.el7 / MLNX_OFED 4.3-1.0.1.0; libibverbs 41mlnx1-OFED.4.3.0.1.8 | ✅ `system_audit_output.txt` |
 | CPU / RAM | 2 × Xeon E5-2630 v4 @ 2.20 GHz, 20 cores / 40 threads, 125 GB | ✅ |
-| HCA | Connect-IB MT27600 `mlx5_0`, FW 10.10.5020, port active, 4X 10 Gb/s (SDR), MTU 4096 | ✅ |
+| HCA | Connect-IB MT27600 `mlx5_0`, FW 10.10.5020, port active, 4X × 10 Gb/s per lane, MTU 4096; **measured verbs peak 3 966 MB/s** (job 34026; earlier "SDR ~1 GB/s" was wrong) | ✅ |
+| Results area for jobs (D-022) | `/home/student4/.pbs_route/output/odp_results/` — created by job 34026 as student3, `drwxr-xr-x`, files `-rw-r--r--`, readable by student4 | ✅ |
+| `/home` filesystem | 14 TB, **99 % full** (188 GB free on 2026-12-01) — our results are a few MB | ✅ |
 | ODP caps | general `ODP_SUPPORT` only (**no IMPLICIT**); RC send/recv/write/read; UD send; **ODP MR max size 256 MB** | ✅ audit + job 33090 probe |
 | Implicit ODP registration | accepted on compute00/01 (`PROBE_IMPLICIT_REG=OK`, errno 0) while `implicit_bit=0` | ✅ job 33090 |
 | Locked memory | `ulimit -l` unlimited on both nodes | ✅ job 33090 |
@@ -49,14 +51,16 @@ Legend: ✅ VERIFIED (raw output read by the assistant from the cluster) · 🟢
 | Component | File | Status |
 |---|---|---|
 | Common layer | `src/odp_common.[ch]` | builds + runs on cluster ✅ (job 33090) |
-| Verbs experiments | `src/verbs_pingpong.c` | all job-02 steps completed ✅; per-run numbers not yet accessible |
+| Verbs experiments | `src/verbs_pingpong.c` | all job-02 steps completed and **analysed (job 34026)** ✅ |
 | Four schemes | `src/proto_bench.c` | smoke tests PASS ×4 (quick mode, ≤1 MB) ✅; full runs (job 03) not done |
 | Build | `build.sh` | works ✅ (flags: VERBS_EXP, EXP_QUERY, EXP_ATTR_RESERVED, EXP_ODP_IMPLICIT_BIT, EXP_ODP_MAX_SIZE, EXP_REG_MR, EXP_IMPLICIT_MR_SIZE, EXP_PREFETCH, IBV_ACCESS_ON_DEMAND) |
-| Job 02 | `cluster_scripts/02_verbs_experiments.pbs` | completed (job 33090, 06:34:45–06:37:07, ~2.5 min) ✅ |
-| Job 03 | `cluster_scripts/03_mpi_level_experiments.pbs` | not submitted (needs result-routing fix first) |
-| Job 04 export | `cluster_scripts/04_export_results.pbs` | uncommitted, ON HOLD (reads `/home/student3`) |
-| Launcher | `cluster_scripts/lib_pair.sh` | works ✅ |
-| Analysis | `analysis/collect.py`, `plot.py`, `paper_values.csv` | not yet run on real data |
+| Job 02 | `cluster_scripts/02_verbs_experiments.pbs` | completed twice: job 33090 (old result location) and **job 34026 (D-022 location, analysed)** ✅ |
+| Job 03 | `cluster_scripts/03_mpi_level_experiments.pbs` | uses the D-022 location; **not submitted** — next step, needs approval |
+| Job 04 export | `cluster_scripts/04_export_results.pbs` | uncommitted; **no longer needed** (34026 replaces 33090's inaccessible data) |
+| Launcher | `cluster_scripts/lib_pair.sh` | works ✅; writes to the wrapper output area with umask 022 (D-022) |
+| Analysis | `analysis/collect.py`, `plot.py`, `paper_values.csv` | **run on job 34026** ✅ (CSV in `analysis/csv/`, figures in `analysis/figures/`, local, uncommitted) |
+| Results report | `reports/JOB_34026_VERBS_RESULTS.md` | written ✅ (local, uncommitted — awaiting approval) |
+| Sanitised audit | `evidence/system_audit_output.sanitized.txt` | committed (`686c9e3`) ✅ |
 
 ## Completed experiments
 **Job 33090** — data visible in its PBS output file `~/.pbs_route/output/student4_20261128_071248_528175897.out` (13 310 bytes; `.err` empty):
@@ -64,21 +68,27 @@ Legend: ✅ VERIFIED (raw output read by the assistant from the cluster) · 🟢
 - Smoke tests (quick mode, sizes ≤ 1 MB, both directions validated): **PASS ×4, 0 errors in 6 291 453 checked bytes per side**. Pinned memory: pin 14.66 MB (accounting) / VmPin 16 636 kB; xodp 10.53 MB pinned + 4.13 MB ODP / VmPin 12 604 kB; basic and optimal (key=implicit) 0 registrations, 0 pinned by our accounting, VmPin 2 324 / 2 460 kB.
 - Verbs latency, bandwidth, separate-buffer, RNR sweep, perftest: all runs reported `ok`, **numbers are only in the per-run files** under `/home/student3/odp_results/verbs_33090` (92 files) → not accessible.
 
+**Job 34026** (2026-12-01, commit `686c9e3`, compute00 + compute01, ~2.5 min; full report `reports/JOB_34026_VERBS_RESULTS.md`):
+- Probe identical to 33090 (implicit bit 0, implicit registration accepted). Registration cost repeated 33090's shape (256 MB: pinned 6 672 µs, explicit ODP 1 587 µs; implicit 5.9 µs once).
+- **Fig. 5 reproduced:** 1 page-fault event per side per size, `size/4 KB` pages (1 → 256 per side; 2 → 512 total) for explicit and implicit; 0 for pinned.
+- **Fig. 4a/6 mechanism reproduced:** ODP first-iteration cost 1.4–2.6 ms at the first size and at ≥ 8 KB; at 1 MB it.1 = 1.1–5.8 ms growing with the RNR timer code (1→17), it.2+ = 270.5 µs for all modes. Medians identical across modes.
+- **Fig. 4b dip reproduced:** ODP bandwidth 2 714 vs 3 658 MB/s pinned at 8 KB, recovering to −0.7 % at 1 MB; peak 3 966 MB/s.
+- Smoke tests PASS ×4 again; Basic/Optimal: 0 registrations, 0 pinned; Basic copies ~20× more.
+- perftest cross-check: pinned = `--odp` latency (warm-up hides faults); our harness ~1.2–3 µs slower in absolute terms (D-024).
+
 ## Pending work
-1. **Result routing fix** (D-022) — recommended solution awaiting approval.
-2. Obtain per-run data (re-run job 02 with new routing, ~2.5 min, or one-time copy of 33090 data — student decision).
-3. Analyse (collect.py/plot.py) → results report.
-4. Job 03 (Fig. 11/13 protocol comparison) once 02 data is understood.
-5. Final report.
+1. Job 03 (Fig. 11 latency/bandwidth of the 4 schemes, 3 reps + no-prefetch ablation, ~10–20 min on 2 nodes) — **needs approval**.
+2. Analyse job 03 → extend the report (Fig. 11, Fig. 13 prototype-level).
+3. Final report (reproduced / not reproduced / differences).
+4. Decide which generated files to commit (report, CSV, figures, raw results) — **needs approval**.
 
 ## Current blockers
-- **B1:** per-run result files live in student3's home. Recommended fix D-022 (results written by the job into the wrapper's own output area `~/.pbs_route/output/odp_results/…`, readable by student4, then copied into BT2024105).
-- Sanitisation decision for committing `system_audit_output.txt` and job logs (they contain hostnames, GUIDs, user names).
+- None technical. Waiting for approvals (job 03 submission; committing report/results).
 
 ## Exact next action
-Student decides on D-022 (approve the routing change) and on how to get the per-run data (re-run job 02 vs. one-time copy).
+Student approves (a) committing `reports/JOB_34026_VERBS_RESULTS.md` (+ optionally `analysis/figures/`), and (b) submitting job 03 once.
 
 ## Where results are
-- Job 33090 PBS output: `/home/student4/.pbs_route/output/student4_20261128_071248_528175897.out` (readable, outside BT2024105; read once with approval).
-- Job 33090 per-run files: `/home/student3/odp_results/verbs_33090/` (not accessible; not to be accessed).
-- Future (after D-022): `/home/student4/.pbs_route/output/odp_results/<name>_<JOBID>/` → copied by student4 into `/home/student4/BT2024105/<repo>/results/<name>_<JOBID>/`.
+- **Job 34026:** cluster `/home/student4/.pbs_route/output/odp_results/verbs_34026/` (95 files); laptop copy `results/verbs_34026/` (92 entries, executables excluded; uncommitted); job log `/home/student4/.pbs_route/output/student4_20261201_212155_807324595.out/.err`.
+- Job 33090: log `/home/student4/.pbs_route/output/student4_20261128_071248_528175897.out`; per-run files in `/home/student3/odp_results/verbs_33090/` (not accessed, superseded by 34026).
+- Future jobs: `/home/student4/.pbs_route/output/odp_results/<name>_<JOBID>/`.

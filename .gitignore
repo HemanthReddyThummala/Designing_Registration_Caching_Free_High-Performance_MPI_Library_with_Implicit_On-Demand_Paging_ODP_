@@ -1,3 +1,8 @@
+# generated experiment data - committed only with the student's explicit approval
+results/
+analysis/csv/
+analysis/figures/
+
 # compiled programs (rebuilt on the cluster by build.sh)
 bin/
 *.o

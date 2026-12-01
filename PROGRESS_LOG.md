@@ -182,5 +182,25 @@ Newest entries at the bottom. Never delete old entries.
 - **Corrections to earlier docs:** batch system is PBS Pro 14.0.1 (not Torque); `qsub -v` was never supported by the wrapper; the job shell is `/bin/sh` because the wrapper writes `#!/bin/sh`.
 - **Files changed:** `PROJECT_STATE.md` (rewritten), `PROGRESS_LOG.md`, `DECISIONS.md` (D-022, D-023), `CHATGPT_HANDOVER.md`.
 - **Next action:** student approves/declines D-022 routing change and chooses re-run of job 02 vs. one-time copy of 33090 data.
+- **Git:** commit `b63acacabdceb47bdd13deb20acdd57597e9f0ed` "Update project documentation: job 33090 findings, qsub wrapper analysis, handover file" (4 MD files; IP address and instructor name removed before committing; no co-author trailer) pushed `5303d0f..b63acac`.
+
+## 2026-12-01 — D-022 implemented, job 02 re-run as job 34026, results analysed (assistant; approved by student)
+- **Pre-checks (read-only):** `~/.pbs_route/output` = `drwxrwxrwx student4:student4`, no ACL entries; `odp_results` did not exist; student3-created folders there are `drwxrwxr-x` (readable by student4); student4 umask 0002; `qsub` in non-interactive SSH resolves to the wrapper; `/home` 99 % full (188 GB free).
+- **Code change (D-022):** `lib_pair.sh` results base = `${PBS_O_WORKDIR%/scripts}/output/odp_results` only (requires PBS_O_WORKDIR `*/.pbs_route/scripts`), `umask 022` in the job and in every pbsdsh task; the HOME / passwd-home candidates were removed; job stops if the area is not writable. `02`/`03` job scripts: no `test -w $HOME`, comments/hints say `qsub <script>` (no `-v`). Experiment parameters unchanged. Local checks: `bash --posix -n` OK, no CR line endings.
+- **Sanitised audit:** `evidence/system_audit_output.sanitized.txt` created by redacting while copying (hostname, node/sys GUIDs, board_id, LIDs, GID, module srcversion/sig_key); a first attempt was discarded because an IP-address rule corrupted package version strings and the header contained a user path; final diff vs original shows only the intended lines.
+- **Git:** commit `686c9e3a3616ba1c217a1e52e9b17b7e9766174a` "Write results to the qsub wrapper output area (D-022); add sanitized system audit" (3 scripts + sanitised audit) pushed `b63acac..686c9e3`; cluster repo fast-forwarded (`git pull --ff-only`) to `686c9e3`, no local changes, `sh -n` OK.
+- **Job 34026** submitted once: `/home/student4/bin/qsub cluster_scripts/02_verbs_experiments.pbs` from the repo root → `34026.master.local`, log `/home/student4/.pbs_route/output/student4_20261201_212155_807324595.out` (`.err` empty). Left the queue after ~240 s; job log 20:43:55–20:46:12 (compute-node clock, ~38 min behind login node). Identity student3; results folder `/home/student4/.pbs_route/output/odp_results/verbs_34026` (95 files, all readable by student4); pbsdsh test OK (index 20 → compute01); every run `ok`.
+- **Copy:** `tar` over SSH (executables excluded) → local `results/verbs_34026/` (92 entries = exactly the expected file list). Not committed.
+- **Analysis:** `python -I analysis/collect.py results/verbs_34026` → `analysis/csv/*.csv` (no errors.csv); `analysis/plot.py` → `analysis/figures/` (Fig. 6 plot restyled: line style = mode, colour = RNR code). Report: `reports/JOB_34026_VERBS_RESULTS.md`. Key measurements:
+  - registration (µs, node A, 5 reps): pin 29.8 (4 KB) … 6 671.8 (256 MB); explicit ODP 546.0 … 1 587.1; implicit 5.90 (1 sample).
+  - latency medians identical across pin/odp/iodp; ODP first iteration 1.4–2.6 ms at 1 B and at ≥ 8 KB (pin ≤ 27 µs below 1 MB).
+  - Fig. 5: per side 1 fault event and size/4 KB pages (1,1,2,4,16,64,256 for 2 B…1 MB) for odp and iodp; 0 for pin. iodp also 2–8 `num_invalidations` (0 pages).
+  - Fig. 6 (1 MB, it.1): odp 1 090 / 1 283 / 2 059 / 2 968 / 3 750 µs and iodp 1 923 / 2 010 / 2 902 / 3 963 / 5 785 µs for RNR codes 1/7/12/14/17; pin 276–278 µs; it.2+ 270.5 µs everywhere.
+  - bandwidth (MB/s): 8 KB pin 3 658 vs odp 2 714 / iodp 2 717; 1 MB 3 966 / 3 940 / 3 944; peak 3 966.
+  - perftest: 2 B 1.06 µs, 1 MB 267.6 µs, pinned = `--odp`.
+  - smoke tests PASS ×4 (same SUMMARY values as 33090).
+- **Corrections:** link speed is 4X × 10 Gb/s per lane, ~3.97 GB/s measured (not "SDR ~1 GB/s"); D-024 added.
+- **Files changed:** `cluster_scripts/lib_pair.sh`, `02_…pbs`, `03_…pbs`, `evidence/system_audit_output.sanitized.txt` (committed `686c9e3`); `analysis/plot.py`, `.gitignore`, 4 MD files (this commit); new local-only: `results/verbs_34026/`, `analysis/csv/`, `analysis/figures/`, `reports/JOB_34026_VERBS_RESULTS.md`.
+- **Next action:** approval to commit the report (and optionally figures), and to submit job 03 once.
 - Files changed: `cluster_scripts/02_verbs_experiments.pbs`, `cluster_scripts/03_mpi_level_experiments.pbs`, `cluster_scripts/lib_pair.sh`, the three documentation files.
 - Tests performed: static review only (no execution).

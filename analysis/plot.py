@@ -124,9 +124,14 @@ def main():
         by = defaultdict(list)
         for r in it:
             by[(r["mode"], r["rnr_code"])].append((int(r["iteration"]), float(r["latency_us"])))
+        styles = {"pin": ":", "odp": "--", "iodp": "-"}           # line style = memory mode
+        rnrs = sorted({int(k[1]) for k in by})
+        cmap = plt.get_cmap("viridis")                             # colour = RNR timer code
         for (mode, rnr), d in sorted(by.items(), key=lambda kv: (kv[0][0], int(kv[0][1]))):
             d.sort()
-            ax.plot([x[0] for x in d], [x[1] for x in d], lw=1, label="%s, RNR code %s" % (LABEL.get(mode, mode), rnr))
+            ax.plot([x[0] for x in d], [x[1] for x in d], lw=1.2, ls=styles.get(mode, "-"),
+                    color=cmap(rnrs.index(int(rnr)) / max(1, len(rnrs) - 1)),
+                    label="%s, RNR code %s" % (LABEL.get(mode, mode), rnr))
         for p in paper("Fig6", "latency"):
             ax.scatter([1 if "first" in p["quantity"] else 2], [float(p["value"])], marker="x", color="k", zorder=5)
         ax.set_xscale("log", base=2)
