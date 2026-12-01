@@ -9,10 +9,11 @@
 #   - node B = second distinct node; the client is started there ONLY with
 #     `pbsdsh` (Torque's own task launcher). SSH is deliberately NOT used.
 #     If pbsdsh does not work, the job stops with a clear error.
-# Every job writes ONLY into its own new folder <results base>/<name>_<JOBID>/
-# where <results base> is normally $HOME/odp_results (NOT inside the git
-# repository, which the job may not be allowed to write - job 32984).
-# Programs are built into <that folder>/bin. The repository is only read.
+# Every job writes ONLY into its own new folder
+#   /home/student4/.pbs_route/output/odp_results/<name>_<JOBID>/
+# (the qsub wrapper's output area, D-022 - not the git repository, not the job
+# account's HOME). Programs are built into <that folder>/bin. The repository is
+# only read.
 #
 # PORTABILITY (job 32981): the job shell on this cluster runs in POSIX "sh"
 # mode, so this file uses POSIX shell only: no process substitution, no
@@ -35,33 +36,38 @@ pair_init() {
     fi
     JOBTAG="${PBS_JOBID%%.*}"
 
-    # ---- where to store results (job 32984: the repository was NOT writable
-    # from the job). Results are kept OUTSIDE the git repository, in a shared,
-    # writable home folder. Candidates, first writable one wins:
-    #   1. RESULTS_BASE given explicitly:  qsub -v REPO_DIR=$PWD,RESULTS_BASE=/path ...
-    #   2. $HOME/odp_results                (HOME of the PBS job)
-    #   3. <home of the job's account from the passwd database>/odp_results
-    # Node-local locations (/tmp, /var/tmp, /dev/shm) are refused: node B must
-    # be able to write into the same folder (checked below with pbsdsh).
-    _pi_user=$(id -un 2>/dev/null)
-    _pi_pwhome=$(getent passwd "$_pi_user" 2>/dev/null | cut -d: -f6)
+    # ---- where to store results (D-022, 2026-12-01).
+    # student4's qsub wrapper submits jobs as student3 and stages the script in
+    # /home/student4/.pbs_route/scripts (= PBS_O_WORKDIR). Next to it is the
+    # wrapper's own output area /home/student4/.pbs_route/output (drwxrwxrwx,
+    # owned by student4), where the job's .out/.err files already land.
+    # Results go to   <that output area>/odp_results/<name>_<JOBID>/ :
+    #   - writable by the job (student3) without any permission change,
+    #   - readable by the student4 login because we create files with umask 022,
+    #   - on shared /home, so node B can write there too (checked below),
+    #   - never the job account's own HOME (/home/student3 must not be used).
+    # If this area is missing or not writable the job STOPS - no fallback.
+    umask 022
     RESULTS_BASE_USED=""
-    for _pi_b in "${RESULTS_BASE:-}" "${HOME:+$HOME/odp_results}" "${_pi_pwhome:+$_pi_pwhome/odp_results}"; do
-        [ -n "$_pi_b" ] || continue
-        case "$_pi_b" in
-            /tmp|/tmp/*|/var/tmp|/var/tmp/*|/dev/shm|/dev/shm/*)
-                echo "output base $_pi_b : rejected (node-local, not visible on node B)"; continue ;;
-        esac
-        if mkdir -p "$_pi_b" 2>/dev/null && [ -w "$_pi_b" ]; then
-            RESULTS_BASE_USED=$_pi_b
-            echo "output base $_pi_b : OK (writable)"
-            break
-        fi
-        echo "output base $_pi_b : not writable / cannot be created"
-    done
-    if [ -z "$RESULTS_BASE_USED" ]; then
-        echo "ERROR: no writable shared folder for results (job user: $_pi_user, HOME=${HOME:-<unset>})."
-        echo "       Fix: qsub -v REPO_DIR=\$PWD,RESULTS_BASE=<a folder you own on /home> ..."
+    case "${PBS_O_WORKDIR:-}" in
+        */.pbs_route/scripts)
+            _pi_route="${PBS_O_WORKDIR%/scripts}/output" ;;
+        *)
+            echo "ERROR: PBS_O_WORKDIR='${PBS_O_WORKDIR:-}' is not the qsub wrapper's staging folder"
+            echo "       (expected .../.pbs_route/scripts). Submit with the wrapper: qsub cluster_scripts/<job>.pbs"
+            return 1 ;;
+    esac
+    if [ ! -d "$_pi_route" ] || [ ! -w "$_pi_route" ]; then
+        echo "ERROR: wrapper output area $_pi_route is missing or not writable by $(id -un). Stopping."
+        ls -ld "$_pi_route" 2>&1
+        return 1
+    fi
+    if mkdir -p "$_pi_route/odp_results" 2>/dev/null && [ -w "$_pi_route/odp_results" ]; then
+        RESULTS_BASE_USED="$_pi_route/odp_results"
+        echo "output base     = $RESULTS_BASE_USED : OK (writable)"
+    else
+        echo "ERROR: cannot create/write $_pi_route/odp_results as $(id -un). Stopping."
+        ls -ld "$_pi_route/odp_results" 2>&1
         return 1
     fi
     OUT="$RESULTS_BASE_USED/$1_$JOBTAG"
@@ -115,7 +121,7 @@ pair_init() {
     # file and the hostname must be NODE_B (proves index, launcher and storage).
     rm -f "$OUT/.launch_test"
     echo "launch test     : pbsdsh -n $NODE_B_INDEX -s -- /bin/bash -c 'hostname > $OUT/.launch_test'"
-    pbsdsh -n "$NODE_B_INDEX" -s -- /bin/bash -c "hostname > '$OUT/.launch_test'" > "$OUT/pbsdsh_test.log" 2>&1
+    pbsdsh -n "$NODE_B_INDEX" -s -- /bin/bash -c "umask 022; hostname > '$OUT/.launch_test'" > "$OUT/pbsdsh_test.log" 2>&1
     _pi_rc=$?
     _pi_i=0                                     # allow a few seconds for NFS to show the file
     while [ ! -s "$OUT/.launch_test" ] && [ $_pi_i -lt 10 ]; do sleep 1; _pi_i=$(( _pi_i + 1 )); done
@@ -143,7 +149,8 @@ next_port() {    # sets PORT to a fresh port number for one run
 
 run_remote() {   # run_remote "<shell command>"  (runs on NODE_B via pbsdsh, waits for it)
     # supported syntax here: pbsdsh [-n node_index][-s][-v][-o] -- program [args...]
-    pbsdsh -n "$NODE_B_INDEX" -s -- /bin/bash -c "$1"
+    # umask 022: files node B creates must be readable by the student4 login (D-022)
+    pbsdsh -n "$NODE_B_INDEX" -s -- /bin/bash -c "umask 022; $1"
 }
 
 # stop the local server if it is still running 60 s after the client ended

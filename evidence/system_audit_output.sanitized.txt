@@ -1,0 +1,291 @@
+# SANITISED copy of the cluster system audit output (original kept on the cluster, uncommitted).
+# Redacted: GUIDs, GIDs, LIDs, board_id, hostnames, user names, module sig_key/srcversion. Created 2026-12-01.
+========== OS AND KERNEL ==========
+CentOS Linux release 7.4.1708 (Core) 
+Linux <host> 3.10.0-693.el7.x86_64 #1 SMP Tue Aug 22 21:09:27 UTC 2017 x86_64 x86_64 x86_64 GNU/Linux
+========== CPU ==========
+Architecture:          x86_64
+CPU op-mode(s):        32-bit, 64-bit
+Byte Order:            Little Endian
+CPU(s):                40
+On-line CPU(s) list:   0-39
+Thread(s) per core:    2
+Core(s) per socket:    10
+Socket(s):             2
+NUMA node(s):          2
+Vendor ID:             GenuineIntel
+CPU family:            6
+Model:                 79
+Model name:            Intel(R) Xeon(R) CPU E5-2630 v4 @ 2.20GHz
+Stepping:              1
+CPU MHz:               2399.976
+CPU max MHz:           3100.0000
+CPU min MHz:           1200.0000
+BogoMIPS:              4389.32
+Virtualization:        VT-x
+L1d cache:             32K
+L1i cache:             32K
+L2 cache:              256K
+L3 cache:              25600K
+NUMA node0 CPU(s):     0-9,20-29
+NUMA node1 CPU(s):     10-19,30-39
+Flags:                 fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc aperfmperf eagerfpu pni pclmulqdq dtes64 monitor ds_cpl vmx smx est tm2 ssse3 fma cx16 xtpr pdcm pcid dca sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch epb cat_l3 cdp_l3 intel_pt tpr_shadow vnmi flexpriority ept vpid fsgsbase tsc_adjust bmi1 hle avx2 smep bmi2 erms invpcid rtm cqm rdt_a rdseed adx smap xsaveopt cqm_llc cqm_occup_llc cqm_mbm_total cqm_mbm_local dtherm ida arat pln pts
+========== MEMORY ==========
+              total        used        free      shared  buff/cache   available
+Mem:           125G         10G         59G         81M         54G        114G
+Swap:           63G         55M         63G
+========== PCI INFINIBAND DEVICE ==========
+01:00.0 Infiniband controller [0207]: Mellanox Technologies MT27600 [Connect-IB] [15b3:1011]
+06:00.0 Ethernet controller [0200]: Intel Corporation I350 Gigabit Network Connection [8086:1521] (rev 01)
+06:00.1 Ethernet controller [0200]: Intel Corporation I350 Gigabit Network Connection [8086:1521] (rev 01)
+========== IB DEVICE ==========
+hca_id:	mlx5_0
+	transport:			InfiniBand (0)
+	fw_ver:				10.10.5020
+	node_guid:			<redacted>
+	sys_image_guid:			<redacted>
+	vendor_id:			0x02c9
+	vendor_part_id:			4113
+	hw_ver:				0x0
+	board_id:			<redacted>
+	phys_port_cnt:			1
+	max_mr_size:			0xffffffffffffffff
+	page_size_cap:			0xfffffffffffff000
+	max_qp:				262144
+	max_qp_wr:			16384
+	device_cap_flags:		0xc0701c36
+					BAD_PKEY_CNTR
+					BAD_QKEY_CNTR
+					AUTO_PATH_MIG
+					CHANGE_PHY_PORT
+					PORT_ACTIVE_EVENT
+					SYS_IMAGE_GUID
+					RC_RNR_NAK_GEN
+					XRC
+					Unknown flags: 0xc0600000
+	device_cap_exp_flags:		0x500840F100000000
+					EXP_DC_TRANSPORT
+					EXP_CROSS_CHANNEL
+					EXP_MR_ALLOCATE
+					EXT_ATOMICS
+					EXT_SEND NOP
+					EXP_UMR
+					EXP_ODP
+					EXP_MASKED_ATOMICS
+					EXP_PHYSICAL_RANGE_MR
+	max_sge:			30
+	max_sge_rd:			30
+	max_cq:				16777216
+	max_cqe:			4194303
+	max_mr:				16777216
+	max_pd:				16777216
+	max_qp_rd_atom:			16
+	max_ee_rd_atom:			0
+	max_res_rd_atom:		4194304
+	max_qp_init_rd_atom:		16
+	max_ee_init_rd_atom:		0
+	atomic_cap:			ATOMIC_HCA_REPLY_BE (64)
+	log atomic arg sizes (mask)		0x3c
+	masked_log_atomic_arg_sizes (mask)	0x3c
+	masked_log_atomic_arg_sizes_network_endianness (mask)	0x3c
+	max fetch and add bit boundary	64
+	log max atomic inline		5
+	max_ee:				0
+	max_rdd:			0
+	max_mw:				0
+	max_raw_ipv6_qp:		0
+	max_raw_ethy_qp:		0
+	max_mcast_grp:			2097152
+	max_mcast_qp_attach:		48
+	max_total_mcast_qp_attach:	100663296
+	max_ah:				2147483647
+	max_fmr:			0
+	max_srq:			8388608
+	max_srq_wr:			16383
+	max_srq_sge:			31
+	max_pkeys:			128
+	local_ca_ack_delay:		16
+	hca_core_clock:			0
+	max_klm_list_size:		65536
+	max_send_wqe_inline_klms:	20
+	max_umr_recursion_depth:	4
+	max_umr_stride_dimension:	1
+	general_odp_caps:
+					ODP_SUPPORT
+	max_size:			0x10000000
+	rc_odp_caps:
+					SUPPORT_SEND
+					SUPPORT_RECV
+					SUPPORT_WRITE
+					SUPPORT_READ
+	uc_odp_caps:
+					NO SUPPORT
+	ud_odp_caps:
+					SUPPORT_SEND
+	dc_odp_caps:
+					NO SUPPORT
+	xrc_odp_caps:
+					NO SUPPORT
+	raw_eth_odp_caps:
+					NO SUPPORT
+	max_dct:			262144
+	max_device_ctx:			1020
+	Multi-Packet RQ is not supported
+	rx_pad_end_addr_align:	64
+	tso_caps:
+	max_tso:			0
+	packet_pacing_caps:
+	qp_rate_limit_min:		0kbps
+	qp_rate_limit_max:		0kbps
+	ooo_caps:
+	ooo_rc_caps  = 0x0
+	ooo_xrc_caps = 0x0
+	ooo_dc_caps  = 0x0
+	ooo_ud_caps  = 0x0
+	sw_parsing_caps:
+	supported_qp:
+	tag matching not supported
+	tunnel_offloads_caps:
+	Device ports:
+		port:	1
+			state:			PORT_ACTIVE (4)
+			max_mtu:		4096 (5)
+			active_mtu:		4096 (5)
+			sm_lid:			<redacted>
+			port_lid:		<redacted>
+			port_lmc:		0x00
+			link_layer:		InfiniBand
+			max_msg_sz:		0x40000000
+			port_cap_flags:		0x26516848
+			max_vl_num:		4 (3)
+			bad_pkey_cntr:		0x0
+			qkey_viol_cntr:		0x0
+			sm_sl:			0
+			pkey_tbl_len:		128
+			gid_tbl_len:		8
+			subnet_timeout:		18
+			init_type_reply:	0
+			active_width:		4X (2)
+			active_speed:		10.0 Gbps (4)
+			phys_state:		LINK_UP (5)
+			GID[  0]:		<redacted>
+
+========== OFED VERSION ==========
+MLNX_OFED_LINUX-4.3-1.0.1.0:
+========== RDMA PACKAGES ==========
+dapl-2.1.10mlnx-OFED.3.4.2.1.0.43101.x86_64
+dapl-devel-2.1.10mlnx-OFED.3.4.2.1.0.43101.x86_64
+dapl-devel-static-2.1.10mlnx-OFED.3.4.2.1.0.43101.x86_64
+dapl-utils-2.1.10mlnx-OFED.3.4.2.1.0.43101.x86_64
+ibacm-41mlnx1-OFED.4.1.0.1.0.43101.x86_64
+infiniband-diags-5.0.0.MLNX20180124.dfd2235-0.1.43101.x86_64
+infiniband-diags-compat-5.0.0.MLNX20180124.dfd2235-0.1.43101.x86_64
+kmod-iser-4.0-OFED.4.3.1.0.1.1.g8509e41.rhel7u4.x86_64
+kmod-isert-4.0-OFED.4.3.1.0.1.1.g8509e41.rhel7u4.x86_64
+kmod-knem-1.1.3.90mlnx1-OFED.4.3.0.1.4.1.g8cf97c1.rhel7u4.x86_64
+kmod-mlnx-ofa_kernel-4.3-OFED.4.3.1.0.1.1.g8509e41.rhel7u4.x86_64
+kmod-srp-4.0-OFED.4.3.1.0.1.1.g8509e41.rhel7u4.x86_64
+knem-1.1.3.90mlnx1-OFED.4.3.0.1.4.1.g8cf97c1.rhel7u4.x86_64
+libibcm-41mlnx1-OFED.4.1.0.1.0.43101.x86_64
+libibcm-devel-41mlnx1-OFED.4.1.0.1.0.43101.x86_64
+libibverbs-41mlnx1-OFED.4.3.0.1.8.43101.x86_64
+libibverbs-devel-41mlnx1-OFED.4.3.0.1.8.43101.x86_64
+libibverbs-utils-41mlnx1-OFED.4.3.0.1.8.43101.x86_64
+libmlx4-41mlnx1-OFED.4.1.0.1.0.43101.x86_64
+libmlx5-41mlnx1-OFED.4.3.0.2.1.43101.x86_64
+librdmacm-41mlnx1-OFED.4.2.0.1.3.43101.x86_64
+librdmacm-devel-41mlnx1-OFED.4.2.0.1.3.43101.x86_64
+librdmacm-utils-41mlnx1-OFED.4.2.0.1.3.43101.x86_64
+librxe-41mlnx1-OFED.4.1.0.1.7.43101.x86_64
+mlnx-ofa_kernel-4.3-OFED.4.3.1.0.1.1.g8509e41.rhel7u4.x86_64
+mlnx-ofa_kernel-devel-4.3-OFED.4.3.1.0.1.1.g8509e41.rhel7u4.x86_64
+mlnx-ofed-hpc-4.3-1.0.1.0.noarch
+ofed-scripts-4.3-OFED.4.3.1.0.1.x86_64
+========== IB DRIVER ==========
+filename:       /lib/modules/3.10.0-693.el7.x86_64/extra/mlnx-ofa_kernel/drivers/net/ethernet/mellanox/mlx5/core/mlx5_core.ko
+version:        4.3-1.0.1
+license:        Dual BSD/GPL
+description:    Mellanox Connect-IB, ConnectX-4, ConnectX-5 core driver
+author:         Eli Cohen <eli@mellanox.com>
+rhelversion:    7.4
+srcversion:     <redacted>
+alias:          pci:v000015B3d0000A2D3sv*sd*bc*sc*i*
+alias:          pci:v000015B3d0000A2D2sv*sd*bc*sc*i*
+alias:          pci:v000015B3d0000101Csv*sd*bc*sc*i*
+alias:          pci:v000015B3d0000101Bsv*sd*bc*sc*i*
+alias:          pci:v000015B3d0000101Asv*sd*bc*sc*i*
+alias:          pci:v000015B3d00001019sv*sd*bc*sc*i*
+alias:          pci:v000015B3d00001018sv*sd*bc*sc*i*
+alias:          pci:v000015B3d00001017sv*sd*bc*sc*i*
+alias:          pci:v000015B3d00001016sv*sd*bc*sc*i*
+alias:          pci:v000015B3d00001015sv*sd*bc*sc*i*
+alias:          pci:v000015B3d00001014sv*sd*bc*sc*i*
+alias:          pci:v000015B3d00001013sv*sd*bc*sc*i*
+alias:          pci:v000015B3d00001012sv*sd*bc*sc*i*
+alias:          pci:v000015B3d00001011sv*sd*bc*sc*i*
+depends:        mlx_compat,devlink,ptp,mlxfw
+vermagic:       3.10.0-693.el7.x86_64 SMP mod_unload modversions 
+signer:         Mellanox Technologies signing key
+sig_key:        <redacted>
+sig_hashalgo:   sha256
+parm:           guids:charp
+parm:           node_guid:guids configuration. This module parameter will be obsolete!
+parm:           debug_mask:debug mask: 1 = dump cmd data, 2 = dump cmd exec time, 3 = both. Default=0 (uint)
+parm:           prof_sel:profile selector. Valid range 0 - 3 (uint)
+========== ODP CAPABILITY ==========
+					EXT_ATOMICS
+					EXT_SEND NOP
+					EXP_UMR
+					EXP_ODP
+					EXP_MASKED_ATOMICS
+					EXP_PHYSICAL_RANGE_MR
+	max_sge:			30
+	max_sge_rd:			30
+	max_cq:				16777216
+	max_cqe:			4194303
+	max_mr:				16777216
+	max_pd:				16777216
+	max_qp_rd_atom:			16
+	max_ee_rd_atom:			0
+	max_res_rd_atom:		4194304
+	max_qp_init_rd_atom:		16
+	max_ee_init_rd_atom:		0
+	atomic_cap:			ATOMIC_HCA_REPLY_BE (64)
+	log atomic arg sizes (mask)		0x3c
+--
+	max_send_wqe_inline_klms:	20
+	max_umr_recursion_depth:	4
+	max_umr_stride_dimension:	1
+	general_odp_caps:
+					ODP_SUPPORT
+	max_size:			0x10000000
+	rc_odp_caps:
+					SUPPORT_SEND
+					SUPPORT_RECV
+					SUPPORT_WRITE
+					SUPPORT_READ
+	uc_odp_caps:
+					NO SUPPORT
+	ud_odp_caps:
+					SUPPORT_SEND
+	dc_odp_caps:
+					NO SUPPORT
+	xrc_odp_caps:
+					NO SUPPORT
+	raw_eth_odp_caps:
+					NO SUPPORT
+	max_dct:			262144
+	max_device_ctx:			1020
+	Multi-Packet RQ is not supported
+	rx_pad_end_addr_align:	64
+	tso_caps:
+	max_tso:			0
+	packet_pacing_caps:
+	qp_rate_limit_min:		0kbps
+	qp_rate_limit_max:		0kbps
+	ooo_caps:
+	ooo_rc_caps  = 0x0
+	ooo_xrc_caps = 0x0
+	ooo_dc_caps  = 0x0
+	ooo_ud_caps  = 0x0
+========== AUDIT COMPLETE ==========
