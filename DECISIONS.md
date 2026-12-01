@@ -140,6 +140,41 @@ Each decision: what, why, alternatives, why rejected. Never delete old entries �
 - **Fact (✅ job 33086):** jobs submitted from the student4 login execute as `student3` (uid 1004) with `HOME=/home/student3`.
 - **Consequences:** (1) the repository in `/home/student4/...` is readable but not writable by jobs → results must stay outside it (D-016); (2) results go to `/home/student3/odp_results/<name>_<JOBID>/`; (3) the student4 login may or may not be able to read them — **open, to be checked**. No permission changes are made by our scripts.
 
+## D-019 (2026-11-28): Export results through the PBS job-output file
+- **Problem:** results of jobs (run as student3) are in `/home/student3/...`, unreadable by the student4 login.
+- **Decision:** a read-only export job (`cluster_scripts/04_export_results.pbs`) prints a checksum manifest and a base64 tar.gz of one results folder into its PBS output file; student4 decodes it and verifies every file's sha256 against the manifest.
+- **Why:** the PBS output file is the only channel already proven to reach the student4 login (all earlier job outputs were read by the student). It needs no shared writable folder and no permission changes.
+- **Rejected:** chmod/chown/sudo (forbidden); a shared folder writable by student3 and readable by student4 (none verified to exist; would require assuming permissions); re-running the experiment with a different output location (forbidden: do not repeat experiments).
+- **Raw-data location in the project:** `results/verbs_33090/` on the laptop (executables excluded).
+
+## D-020 (2026-11-28): How the "implicit ODP" probe result is interpreted
+- `PROBE_IMPLICIT_REG=OK` + `implicit_bit=0` (job 33090) = the driver accepts an implicit registration although the device does not advertise implicit ODP. We will report it as **"implicit registration accepted by MLNX_OFED 4.3 on Connect-IB (capability bit not set)"**, never as "hardware implicit ODP supported".
+- Functional claims require transfer evidence: completed iodp runs, validated basic/optimal runs with `key=implicit`, and ODP page-fault counter deltas. Performance claims for iodp are labelled with this caveat.
+
+## D-021 (2026-12-01): Directory restriction vs. job identity — OPEN, needs decision
+- **New rule (student, 2026-12-01):** all project work on the cluster stays inside `/home/student4/BT2024105/`; do not access `/home/student3`; no chmod/chown/sudo; `qsub -v` only if verified; known-good form `qsub cluster_scripts/02_verbs_experiments.pbs`.
+- **Conflict with observed facts:** jobs run as `student3` (D-018); they cannot write inside BT2024105 (job 32984); our jobs therefore write results to `/home/student3/odp_results` (D-016). Job 33090's raw data is only there. `04_export_results.pbs` (D-019) would read that folder (as student3) → **put on hold, not committed for use**.
+- **Options (not yet chosen):**
+  1. **Ask the instructor/admin** why jobs run as student3 and whether they can run as student4 (cleanest; then results can live inside BT2024105 and D-016 can be reverted).
+  2. **Explicit one-time approval** to export our own job's output from student3's home via the PBS output file (04 job) — student never touches `/home/student3` directly.
+  3. **Redesign result transport** so jobs write nothing to any home directory: each run's measurement lines go only to the job's PBS output file (client output sent back to node A over the existing TCP connection, or printed via pbsdsh). Compliant with the rule, but a code change; and the PBS output file must land inside BT2024105 (unverified).
+  4. Re-run job 02 under option 1 or 3 (costs ~20 min of 2 nodes; only if 33090 data cannot be obtained).
+- **Assistant recommendation:** option 1 first (one question to the instructor), option 2 only with explicit approval, option 3 if neither is possible.
+- **Cluster access by the assistant:** the assistant has no cluster shell and will not use SSH (original project rule). The student runs every cluster command; the assistant cannot technically enforce the BT2024105 boundary on the cluster, so commands are written to stay inside it and the student reviews them.
+
+## D-022 (2026-12-01): Why jobs run as student3, and the recommended result route
+- **Facts (✅ read on the cluster):** student4's `qsub` is `/home/student4/bin/qsub`, a bash wrapper (owned by student4, dated 6 Sep). It stages the script into `~/.pbs_route/scripts/` (forcing `#!/bin/sh`, removing `#PBS -o/-e/-N`), redirects the job's stdout/stderr into `~/.pbs_route/output/<tag>.out/.err` (made world-readable), and submits it through `ssh student3@localhost qsub …`. A comment in the wrapper states that this routing is known to and agreed with the course instructor. The server is **PBS Professional 14.0.1** (earlier docs said Torque — corrected). The wrapper accepts only `qsub <script>`; `qsub -v` was never passed on.
+- **This explains** jobs 32978 (`PBS_O_WORKDIR` = staging dir), 32981 (`#!/bin/sh`), 32984 (student3 cannot write the repo), 33086/33090 (identity student3).
+- **Recommended solution (not yet implemented, awaiting approval):** use the routing area the wrapper already provides for exactly this purpose. Job scripts set `umask 022` and write results to `<dirname of PBS_O_WORKDIR>/output/odp_results/<name>_<JOBID>/` = `/home/student4/.pbs_route/output/odp_results/…` (the directory is `drwxrwxrwx`, owned by student4; files created there by student3 are readable by student4, like the existing `.out` files). student4 then copies the folder into `BT2024105/<repo>/results/`. Both nodes see it (shared `/home`), verified per job by the existing pbsdsh launch test.
+  - No permission/ownership changes, no access to `/home/student3`, no use of the student3 SSH trust by the assistant, no change to the wrapper or cluster.
+  - Fallback if that directory is not writable: stop with an error (no silent fallback to `/home/student3`).
+- **Alternatives considered:** (a) submit directly with `/opt/pbs/bin/qsub` as student4 — cleanest, but whether student4 may submit/execute is unknown and would bypass the agreed wrapper; needs explicit approval and one tiny test job; (b) stream all results only through the job's stdout file — works but mixes data with logs and needs base64 for many files; (c) one-time export job for 33090 (D-019) — reads student3's home (as student3); kept on hold.
+- **Not done and will not be done:** using `ssh student3@localhost` directly, editing the wrapper, chmod/chown.
+
+## D-023 (2026-12-01): `system_audit_output.txt` — commit only a sanitised copy
+- Contents (read): OS/kernel, CPU, memory, PCI devices, full `ibv_devinfo -v`, OFED packages, driver info. **No passwords, keys, tokens, IP addresses or user names.** Contains hardware identifiers: node/system-image GUIDs, port GID, LIDs, hostname `compute00.local`, module signing-key fingerprint (public).
+- Recommendation: commit a sanitised copy (`evidence/system_audit_output.sanitized.txt`) with GUID/GID lines replaced by `<redacted>`; keep the original only on the cluster. Same rule for job logs (redact user/home paths if the report is published).
+
 ## Known differences from the paper (so far)
 | Aspect | Paper | Ours | Effect |
 |---|---|---|---|

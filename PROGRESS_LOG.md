@@ -116,6 +116,71 @@ Newest entries at the bottom. Never delete old entries.
   - Job scripts, C sources, build.sh, PBS resource requests and experiment steps unchanged. Results stay outside the repository; identity/results diagnostics unchanged.
 - **Static check:** every `pbsdsh` call in `cluster_scripts/` uses only `-n`, `-s`, `--` (2 call sites, both in lib_pair.sh). POSIX syntax kept (awk/sed/uniq/cut only).
 - **Tests performed:** none (static review only).
-- **Open issue (not fixed, needs student decision):** because jobs run as **student3**, results are written to `/home/student3/odp_results/...`. Whether the student4 login can read that folder is unknown — check with `ls -ld /home/student3 /home/student3/odp_results` on the login node.
+- **Open issue (answered 2026-11-28 by job 33090 follow-up: NOT readable by student4):** because jobs run as **student3**, results are written to `/home/student3/odp_results/...`. Whether the student4 login can read that folder is unknown — check with `ls -ld /home/student3 /home/student3/odp_results` on the login node.
+
+## 2026-11-28 — Job 33090 (02_verbs_experiments.pbs) COMPLETED (run by student)
+- **PBS job ID:** 33090. **Facts reported by the student (from the job output; raw files not yet in the project):**
+  - node A `compute00.local`, node B `compute01.local`, HCA `mlx5_0`, firmware 10.10.5020;
+  - results directory `/home/student3/odp_results/verbs_33090`;
+  - all steps ran: build (both `verbs_pingpong` and `proto_bench` compiled), probe, registration cost, 4-scheme smoke tests, verbs latency, bandwidth, separate-buffer runs, per-iteration/RNR sweep, perftest cross-check;
+  - smoke tests: VALIDATION PASS for pin, xodp, basic, optimal;
+  - probe: `PROBE_IMPLICIT_REG=OK` on both nodes **but** `implicit_bit=0`.
+- **Status of analysis:** NOT STARTED — the raw files are not accessible: `/home/student3` gives `Permission denied` to the student4 login.
+- **Interpretation rule recorded now (before seeing data):** a successful implicit registration with `implicit_bit=0` means the driver *accepted* the call; it does **not** by itself establish that the HCA officially supports implicit ODP (the capability bit says it does not; UCX's own rule also excludes FW < 12.21). Evidence of *working* implicit ODP must come from data transfers through the implicit key (iodp runs completing, smoke basic/optimal with `key=implicit` passing validation, ODP page-fault counters increasing). Even then it is "works on this system", not "supported by the vendor".
+- **Export method prepared:** `cluster_scripts/04_export_results.pbs` (new). It runs as student3, reads the folder only, prints a per-file manifest (bytes + sha256) and a base64 tar.gz of the folder into the PBS output file, which the student4 login can read. Compiled programs are excluded; `bin/build.log` is included.
+- **Files the job SHOULD have produced (derived from the scripts; to be compared with the manifest):**
+  - `job_log.txt`, `pbsdsh_test.log`, `.launch_test`, `limits.txt`, `bin/build.log`
+  - `probe_nodeA.txt`, `probe_nodeB.txt`, `reg.txt`
+  - `smoke_{pin,xodp,basic,optimal}.{server,client}.txt` (8)
+  - MODES = `pin odp iodp` (probe OK on both nodes) →
+    `lat_{pin,odp,iodp}_rep{1,2,3}.{server,client}.txt` (18), `bw_{pin,odp,iodp}_rep{1,2,3}.{server,client}.txt` (18),
+    `sep_{pin,odp,iodp}.{server,client}.txt` (6), `iter_{pin,odp,iodp}_rnr{1,7,12,14,17}.{server,client}.txt` (30)
+  - if perftest present: `perftest_help.txt`, `perftest_send_lat_pin.{server,client}.txt`, and only if `--odp` is supported `perftest_send_lat_odp.{server,client}.txt`
+  - expected total ≈ 87–92 files (excluding the 2 binaries).
+- **Next action:** student locates the job-output file of 33090 (confirms the output-file channel), pushes, submits the export job, decodes and verifies the archive, copies it to the laptop project folder `results/verbs_33090/`. **→ superseded 2026-12-01 (see next entry): export ON HOLD.**
+
+## 2026-12-01 — Project audit under new working rules (assistant)
+- **New instructions from student:** assistant is primary developer; may use local git with already-configured authentication (no credentials ever read or printed); cluster work strictly inside `/home/student4/BT2024105/`; never access `/home/student3`; no chmod/chown/sudo/SSH-bypass; `qsub -v` not verified (known-good: `qsub cluster_scripts/02_verbs_experiments.pbs`); approval needed before job submissions, pushes of significance, deletions; new file `CHATGPT_HANDOVER.md` required.
+- **Local checks run (read-only):**
+  - `git branch -vv` → `master` at `5303d0f` tracking `origin/master`.
+  - `git log` → 5303d0f, 7ecad13, 05ee231, 138bd75, 3c1622c, 6958113.
+  - `git remote -v` → correct repository URL (fetch/push).
+  - `git status --short` → uncommitted: `DECISIONS.md`, `PROGRESS_LOG.md`, `PROJECT_STATE.md` (edits of 2026-11-28) and untracked `cluster_scripts/04_export_results.pbs`.
+  - `git ls-remote --heads origin` (no prompt) → GitHub `master` = `5303d0f…` → **local and GitHub in sync**; read access works. Push access not yet tested.
+  - Credential scan of project files (private-key headers, GitHub tokens, `password=`, `token=`, AWS keys) → **nothing found**.
+  - No result files exist in the local project.
+- **Findings:** job 33090 completed (facts relayed by student, see 2026-11-28 entry); numerical results unavailable; `PROJECT_STATE.md` was stale (still said "no measurements", "never compiled") → rewritten as the consistent main status record.
+- **Blocker identified:** D-021 (job identity student3 vs. BT2024105-only rule). `04_export_results.pbs` put ON HOLD.
+- **Files changed:** `PROJECT_STATE.md` (rewritten), `PROGRESS_LOG.md`, `DECISIONS.md` (D-021), new `CHATGPT_HANDOVER.md`. No code changed, nothing committed/pushed, no job submitted.
+- **Next action:** student runs read-only checks inside BT2024105 (repo root, commit, location of `odp_verbs.o33090`), and decides D-021.
+
+## 2026-12-01 — SSH access, cluster inspection, job 33090 output, wrapper investigation (assistant)
+- **SSH:** student created key `~/.ssh/nhpc_key` and installed it; assistant connects with `ssh -o BatchMode=yes -i ~/.ssh/nhpc_key nhpc` (user student4, host master.local). No credentials read or stored. (Earlier test with `id_rsa`: server accepted the key but it is passphrase-protected; Windows ssh-agent disabled, could not be enabled without admin.)
+- **Cluster repo (read-only):** `/home/student4/BT2024105/Designing_…_ODP_`, branch master, HEAD `5303d0f`, origin = correct GitHub URL, no local changes/untracked files. git 1.8.3.1. BT2024105 also contains older pre-project files (mvapich_*.pbs, RDMA.cpp, `system_audit_output.txt`, …). No PBS output files inside BT2024105.
+- **`system_audit_output.txt` read** (inside BT2024105): confirms CentOS 7.4.1708, kernel 3.10.0-693, 2×E5-2630 v4 (40 threads), 125 GB, Connect-IB FW 10.10.5020, port 4X 10 Gb/s, MTU 4096, `general_odp_caps: ODP_SUPPORT` only, RC ODP send/recv/write/read, UD send, ODP `max_size 0x10000000` (256 MB), MLNX_OFED 4.3-1.0.1.0. Sanitisation recommendation: D-023.
+- **Job 33090 PBS output (approved read-only access to this one file):** identified by name/size/time metadata only, then confirmed by its `PBS_JOBID` line: `/home/student4/.pbs_route/output/student4_20261128_071248_528175897.out` (13 310 B) and `.err` (0 B). Job ran 2026-11-28 06:34:45–06:37:07 on compute00 (A) + compute01 (B, pbsdsh index 20). Key content:
+  - repo found via the documented-path fallback (PBS_O_WORKDIR = `/home/student4/.pbs_route/scripts`, REPO_DIR unset); job identity student3; results `/home/student3/odp_results/verbs_33090` (92 entries listed at the end).
+  - build OK; flags `-DHAVE_VERBS_EXP -DHAVE_EXP_QUERY -DHAVE_EXP_ATTR_RESERVED -DHAVE_EXP_ODP_IMPLICIT_BIT -DHAVE_EXP_ODP_MAX_SIZE -DHAVE_EXP_REG_MR -DHAVE_EXP_IMPLICIT_MR_SIZE -DHAVE_EXP_PREFETCH -DHAVE_IBV_ACCESS_ON_DEMAND`.
+  - probe (both nodes): `general=0x1, rc=0xf, implicit_bit=0, odp_max_mr=268435456`, `PROBE_IMPLICIT_REG=OK errno=0`, `PROBE_EXPLICIT_REG=OK`; `ulimit -l` unlimited on both.
+  - registration cost, node A, 5 repetitions (µs):
+
+    | size | pin reg | pin dereg | odp reg | odp dereg |
+    |---|---|---|---|---|
+    | 4 KB | 32.56 (first 83.44) | 14.14 | 503.17 | 58.19 |
+    | 16 KB | 16.17 | 8.30 | 475.90 | 56.97 |
+    | 64 KB | 20.94 | 11.97 | 480.50 | 57.96 |
+    | 256 KB | 26.07 | 12.04 | 485.38 | 58.38 |
+    | 1 MB | 55.74 | 22.88 | 491.37 | 59.62 |
+    | 4 MB | 181.65 | 137.42 | 529.88 | 70.78 |
+    | 16 MB | 622.14 | 651.77 | 581.24 | 111.28 |
+    | 64 MB | 1992.56 | 2179.53 | 723.03 | 227.31 |
+    | 256 MB | 6654.17 | 7447.14 | 1341.50 | 673.70 |
+    | implicit (whole space) | — | — | 8.94 (1 sample) | 0.58 |
+  - smoke tests (quick, ≤1 MB): VALIDATION PASS ×4 (both roles), 6 291 453 bytes checked per side, 0 errors. SUMMARY (client): pin regs 14 / hits 3936 / pinned 14 655 488 B / VmPin 16 636 kB; xodp regs 14 / pinned 10 526 720 B / ODP 4 128 768 B / VmPin 12 604 kB / prefetches 3948, 0 failed; basic key=implicit regs 0 / pinned 0 / VmPin 2 324 kB / copied 1 430 681 600 B; optimal key=implicit regs 0 / pinned 0 / VmPin 2 460 kB / prefetches 3950, 0 failed / copied 72 316 928 B.
+  - steps 4–8: every run `ok` (9 lat, 9 bw, 3 sep, 15 iter runs, perftest pin + odp) — numbers only in per-run files (not accessible).
+- **Wrapper investigation (read-only):** `type -a qsub` → `/home/student4/bin/qsub` (bash wrapper) then `/opt/pbs/bin/qsub`; wrapper read in full (see D-022); `~/.pbs_route/output` is `drwxrwxrwx`; `qstat -Bf` → PBS Professional 14.0.1; queue `workq` enabled/started, ACLs not visible. Listing of `~/.pbs_route/output` restricted to names/sizes/times; no other job's file content was read except the `PBS_JOBID` line of the one candidate.
+- **Corrections to earlier docs:** batch system is PBS Pro 14.0.1 (not Torque); `qsub -v` was never supported by the wrapper; the job shell is `/bin/sh` because the wrapper writes `#!/bin/sh`.
+- **Files changed:** `PROJECT_STATE.md` (rewritten), `PROGRESS_LOG.md`, `DECISIONS.md` (D-022, D-023), `CHATGPT_HANDOVER.md`.
+- **Next action:** student approves/declines D-022 routing change and chooses re-run of job 02 vs. one-time copy of 33090 data.
 - Files changed: `cluster_scripts/02_verbs_experiments.pbs`, `cluster_scripts/03_mpi_level_experiments.pbs`, `cluster_scripts/lib_pair.sh`, the three documentation files.
 - Tests performed: static review only (no execution).
