@@ -22,7 +22,12 @@
 
 RUN_TIMEOUT=600     # seconds; one benchmark run never takes longer than this
 
-pair_init() {
+#------------------------------------------------------------------------------
+# results_init <name> : validate the repository, create the D-022 results folder
+#   <wrapper output area>/odp_results/<name>_<JOBID>/ and set REPO, JOBTAG, OUT,
+#   BIN. Used directly by single-node jobs; pair_init calls it first.
+#------------------------------------------------------------------------------
+results_init() {
     # REPO_ROOT is resolved and validated by the job script before loading us;
     # PBS_O_WORKDIR is only a last resort.
     REPO="${REPO_ROOT:-${PBS_O_WORKDIR:-}}"
@@ -78,6 +83,13 @@ pair_init() {
     mkdir -p "$OUT" || { echo "ERROR: cannot create $OUT"; return 1; }
     BIN="$OUT/bin"
     echo "RESULTS FOLDER  = $OUT"
+}
+
+#------------------------------------------------------------------------------
+# pair_init <name> : results_init + choose node B + pbsdsh/shared-storage test
+#------------------------------------------------------------------------------
+pair_init() {
+    results_init "$1" || return 1
 
     # ---- node selection (job 33086: this cluster's pbsdsh has no -h option;
     # usage is  pbsdsh [-n node_index][-s][-v][-o] -- program [args...] ).

@@ -181,9 +181,20 @@ static struct ibv_mr *cache_reg(char *a, size_t l)
     return mr;
 }
 
+/* per-message prefetch on the rendezvous path (paper: after RTS/CTS); -P disables */
 static void prefetch(struct ibv_mr *mr, void *a, size_t l)
 {
     if (!o.prefetch) return;
+    G.n_prefetch++;
+    if (mr_prefetch(&G.d, mr, a, l)) G.n_prefetch_fail++;
+}
+
+/* one-time prefetch of the pre-allocated eager buffers at init; -N disables.
+   Kept separate from -P since job 34027 showed the two were confounded (D-025). */
+static int prefetch_init_enabled = 1;
+static void prefetch_at_init(struct ibv_mr *mr, void *a, size_t l)
+{
+    if (!prefetch_init_enabled) return;
     G.n_prefetch++;
     if (mr_prefetch(&G.d, mr, a, l)) G.n_prefetch_fail++;
 }
@@ -507,8 +518,8 @@ static void pt_init(void)
         G.rb = pt_alloc(rbytes); G.sb = pt_alloc(sbytes);
         memset(G.rb, 0, rbytes); memset(G.sb, 0, sbytes);
         G.rb_lkey = G.sb_lkey = G.glkey;
-        prefetch(G.gmr, G.rb, rbytes);
-        prefetch(G.gmr, G.sb, sbytes);
+        prefetch_at_init(G.gmr, G.rb, rbytes);
+        prefetch_at_init(G.gmr, G.sb, sbytes);
     }
     G.sfree = malloc(sizeof(int) * o.nsend);
     for (int i = 0; i < o.nsend; i++) G.sfree[G.nsfree++] = o.nsend - 1 - i;
@@ -642,14 +653,15 @@ static void usage(void)
         "usage: proto_bench -s pin|xodp|basic|optimal [-c server] [-p port] [-d dev]\n"
         "       [-k auto|implicit|arena] [-t lat|bw|both] [-a min=1] [-b max=4M]\n"
         "       [-e eager_threshold=16384] [-C credits=256] [-r rnr_code=12]\n"
-        "       [-A arena_mb=1024] [-P (disable prefetch)] [-Q (quick)] [-V (skip validation)]\n");
+        "       [-A arena_mb=1024] [-P (no per-message prefetch)] [-N (no start-up prefetch of eager buffers)]\n"
+        "       [-Q (quick)] [-V (skip validation)]\n");
     exit(2);
 }
 
 int main(int argc, char **argv)
 {
     int c;
-    while ((c = getopt(argc, argv, "s:c:p:d:k:t:a:b:e:C:r:A:PQVh")) != -1) {
+    while ((c = getopt(argc, argv, "s:c:p:d:k:t:a:b:e:C:r:A:PNQVh")) != -1) {
         switch (c) {
         case 's': o.scheme = !strcmp(optarg, "pin") ? S_PIN : !strcmp(optarg, "xodp") ? S_XODP :
                              !strcmp(optarg, "basic") ? S_BASIC : !strcmp(optarg, "optimal") ? S_OPT : -1;
@@ -668,7 +680,8 @@ int main(int argc, char **argv)
         case 'C': o.credits = atoi(optarg); o.nsend = o.credits; break;
         case 'r': o.rnr = atoi(optarg); break;
         case 'A': o.arena_mb = strtoull(optarg, NULL, 0); break;
-        case 'P': o.prefetch = 0; break;
+        case 'P': o.prefetch = 0; break;                 /* no per-message prefetch   */
+        case 'N': prefetch_init_enabled = 0; break;      /* no start-up prefetch      */
         case 'Q': o.quick = 1; break;
         case 'V': o.check = 0; break;
         default: usage();
@@ -686,9 +699,10 @@ int main(int argc, char **argv)
     char host[128] = "";
     gethostname(host, sizeof(host));
     printf("INFO,host=%s,role=%s,scheme=%s,key=%s,device=%s,fw=%s,eager=%zu,chunk=%zu,credits=%d,"
-           "rnr_code=%d(%s ms),prefetch=%d,init_us=%.1f,implicit_cap_bit=%d\n",
+           "rnr_code=%d(%s ms),prefetch=%d,prefetch_init=%d,init_us=%.1f,implicit_cap_bit=%d\n",
            host, is_server ? "server" : "client", sname[o.scheme], kname[G.keymode], G.d.name, G.d.fw,
-           o.eager, o.eager, o.credits, o.rnr, rnr_code_to_ms(o.rnr), o.prefetch, init_us, G.d.odp_implicit_bit);
+           o.eager, o.eager, o.credits, o.rnr, rnr_code_to_ms(o.rnr), o.prefetch, prefetch_init_enabled,
+           init_us, G.d.odp_implicit_bit);
 
     char *sbuf = pt_alloc(o.max), *rbuf = pt_alloc(o.max), *ack = pt_alloc(64);
     memset(sbuf, 'a', o.max); memset(rbuf, 0, o.max); memset(ack, 0, 64);   /* OSU touches buffers */

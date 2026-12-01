@@ -114,8 +114,8 @@ def aggregate(rows):
     specs = [
         ("verbs_lat", ["mode", "separate", "rnr_code", "size"], "avg_us", lambda r: r["role"] == "client" and r["run"].startswith("lat_")),
         ("verbs_bw", ["mode", "size"], "MBps", lambda r: r["role"] == "client" and r["run"].startswith("bw_")),
-        ("proto_lat", ["scheme", "key", "size"], "latency_us", lambda r: r["role"] == "client" and "smoke" not in r["run"] and "noprefetch" not in r["run"]),
-        ("proto_bw", ["scheme", "key", "size"], "MBps", lambda r: r["role"] == "client" and "smoke" not in r["run"] and "noprefetch" not in r["run"]),
+        ("proto_lat", ["scheme", "key", "size"], "latency_us", lambda r: r["role"] == "client" and "smoke" not in r["run"] and "noprefetch" not in r["run"] and "nopf" not in r["run"]),
+        ("proto_bw", ["scheme", "key", "size"], "MBps", lambda r: r["role"] == "client" and "smoke" not in r["run"] and "noprefetch" not in r["run"] and "nopf" not in r["run"]),
     ]
     for table, keys, val, filt in specs:
         if table not in rows:

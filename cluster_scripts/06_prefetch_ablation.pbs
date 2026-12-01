@@ -1,0 +1,85 @@
+#!/bin/bash
+#==============================================================================
+# 06_prefetch_ablation.pbs  -  follow-up (b) of D-025 (2 nodes, ~3 min)
+#
+# Corrected no-prefetch ablation of Implicit-ODP-Optimal, 3 repetitions.
+# Each repetition runs, in this order (same conditions, same job):
+#     pin           Pin-down                        (control)
+#     optimal       Optimal WITH per-message prefetch (control, = paper design)
+#     optimal_nopf  Optimal WITHOUT per-message prefetch (proto_bench -P);
+#                   the one-time start-up prefetch of the eager buffers stays ON
+#                   (job 34027 had both switched off - D-025)
+# Around every run, /proc/vmstat NUMA/THP/migration counters are read (read-only)
+# on both nodes, to see whether kernel page migration coincides with the ODP
+# invalidations seen in job 34027.
+#
+# Submit from the repository root with student4's qsub wrapper:
+#     qsub cluster_scripts/06_prefetch_ablation.pbs
+# Results: /home/student4/.pbs_route/output/odp_results/ablation_<JOBID>/ (D-022)
+#==============================================================================
+#PBS -N odp_ablation
+#PBS -q workq
+#PBS -l nodes=2:ppn=20
+#PBS -l walltime=00:30:00
+#PBS -j oe
+
+set -u
+#------------------------------------------------------------------------------
+# Locate the repository root (same logic as job 02 - see comments there).
+#------------------------------------------------------------------------------
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+DIAG=$(mktemp /tmp/odp_diag.XXXXXX 2>/dev/null) || DIAG=""
+trap '[ -n "$DIAG" ] && rm -f "$DIAG"' EXIT
+d() { if [ -n "$DIAG" ]; then echo "$*" | tee -a "$DIAG"; else echo "$*"; fi; }
+d "===== job start $(date) on $(hostname) ====="
+d "PBS_JOBID       = ${PBS_JOBID:-<unset>}"
+d "PBS_O_WORKDIR   = ${PBS_O_WORKDIR:-<unset>}"
+REPO_ROOT=""
+for cand in "${PBS_O_WORKDIR:-}" "${PBS_O_WORKDIR:+${PBS_O_WORKDIR}/..}" "$DEFAULT_REPO"; do
+    [ -n "$cand" ] || continue
+    if [ -f "$cand/build.sh" ] && [ -d "$cand/src" ] && [ -f "$cand/cluster_scripts/lib_pair.sh" ]; then
+        REPO_ROOT=$(cd "$cand" && pwd -P)
+        d "candidate $cand : OK"
+        break
+    fi
+    d "candidate $cand : rejected"
+done
+if [ -z "$REPO_ROOT" ]; then
+    d "ERROR: repository root not found on $(hostname). Stopping before any work."
+    exit 1
+fi
+cd "$REPO_ROOT" || { d "ERROR: cannot cd to $REPO_ROOT"; exit 1; }
+HELPER="$REPO_ROOT/cluster_scripts/lib_pair.sh"
+d "resolved repo   = $REPO_ROOT"
+d "id              = $(id 2>&1)"
+d "HOME            = ${HOME:-<unset>}  (printed only; not used - D-022)"
+. "$HELPER" || { d "ERROR: could not load $HELPER"; exit 1; }
+pair_init ablation || exit 1
+start_job_log
+[ -n "$DIAG" ] && cat "$DIAG"
+REPS=3
+
+bash build.sh "$BIN" || { echo "STOPPING: build failed (log: $BIN/build.log)"; exit 1; }
+
+# read-only snapshot of kernel NUMA/THP/migration counters on node A and node B
+vmsnap() {   # vmsnap <tag>
+    grep -E '^(numa_|pgmigrate|thp_|compact_)' /proc/vmstat > "$OUT/$1.vmstat_A.txt"
+    run_remote "grep -E '^(numa_|pgmigrate|thp_|compact_)' /proc/vmstat > '$OUT/$1.vmstat_B.txt'"
+}
+
+for r in $(seq 1 $REPS); do
+    for cfg in pin optimal optimal_nopf; do
+        case "$cfg" in
+            pin)          args="-s pin -t both -a 1 -b 4194304" ;;
+            optimal)      args="-s optimal -t both -a 1 -b 4194304" ;;
+            optimal_nopf) args="-s optimal -t both -a 1 -b 4194304 -P" ;;
+        esac
+        vmsnap "${cfg}_rep${r}.before"
+        run_pair "${cfg}_rep$r" proto_bench "$args"
+        vmsnap "${cfg}_rep${r}.after"
+        grep -h -E '^(INFO|VALIDATION|SUMMARY)' "$OUT/${cfg}_rep$r.client.txt"
+    done
+done
+
+echo "===== DONE $(date) ====="
+echo "Results folder: $OUT"

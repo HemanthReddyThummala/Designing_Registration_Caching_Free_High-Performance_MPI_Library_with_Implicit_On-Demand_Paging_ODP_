@@ -5,6 +5,8 @@
  *   -t bw    uni-directional bandwidth, send/recv over RC  (paper Fig. 4b)
  *   -t reg   memory registration cost, pinned vs ODP       (motivation, Sec. I-II)
  *   -t probe print ODP capabilities and try an implicit registration
+ *   -t prefetch  time ONE prefetch call (ibv_exp_prefetch_mr) on explicit-ODP
+ *            and implicit keys, pages already mapped vs. fresh pages (D-025 follow-up)
  *
  * Memory modes (-m):
  *   pin   classic pinned registration of the buffer (paper: "Pin-down")
@@ -23,8 +25,9 @@
 #include <getopt.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/mman.h>
 
-enum { T_LAT, T_BW, T_REG, T_PROBE };
+enum { T_LAT, T_BW, T_REG, T_PROBE, T_PREFETCH };
 enum { M_PIN, M_ODP, M_IODP };
 static const char *mode_name[] = { "pin", "odp", "iodp" };
 
@@ -253,6 +256,80 @@ static void run_reg(void)
     else printf("REG_FAIL,implicit,whole_address_space,%s\n", strerror(errno));
 }
 
+/* prefetch call cost: single process, no peer needed (D-025 follow-up).
+ *   state "mapped": same buffer, its pages already mapped for the HCA by a first
+ *                   prefetch; then PF_MAPPED_REPS timed calls (the situation of
+ *                   Optimal/Explicit-ODP in the OSU loop of job 34027)
+ *   state "fresh" : PF_FRESH_BUFS new mmap'ed buffers (CPU-touched, not yet
+ *                   mapped for the HCA); one timed call each                  */
+#define PF_MAPPED_REPS 200
+#define PF_FRESH_BUFS  20
+static void pf_stats(const char *kind, size_t s, const char *state, double *t, int n, int fails,
+                     const odp_ctr_t *c0)
+{
+    odp_ctr_t c1;
+    char cd[512];
+    odp_ctr_read(D.name, &c1);
+    odp_ctr_delta(c0, &c1, cd, sizeof(cd));
+    double sum = 0, mn = 1e30, mx = 0;
+    for (int i = 0; i < n; i++) { sum += t[i]; if (t[i] < mn) mn = t[i]; if (t[i] > mx) mx = t[i]; }
+    qsort(t, n, sizeof(double), cmp_d);
+    printf("PF,%s,%zu,%s,%d,%.2f,%.2f,%.2f,%.2f,%d,%s\n", kind, s, state, n,
+           n ? sum / n : 0, n ? t[n / 2] : 0, n ? mn : 0, n ? mx : 0, fails, cd);
+    fflush(stdout);
+}
+
+static void run_prefetch(void)
+{
+    if (!odp_build_support()) DIE("this binary was built without an ODP API");
+    struct ibv_mr *imr = mr_reg_implicit(&D, 0);
+    printf("INFO,implicit_registration=%s\n", imr ? "OK" : "FAILED");
+    printf("PF_HEADER,kind,size,state,calls,avg_us,median_us,min_us,max_us,failed_calls,odp_counters\n");
+    double t[PF_MAPPED_REPS];
+    for (int kind = 0; kind < 2; kind++) {           /* 0 = explicit ODP MR, 1 = implicit MR */
+        const char *kn = kind ? "implicit" : "explicit";
+        if (kind == 1 && !imr) continue;
+        for (size_t s = 4096; s <= (4u << 20); s *= 4) {
+            /* -- mapped -- */
+            char *buf = mmap(NULL, s, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+            if (buf == MAP_FAILED) DIE("mmap %zu", s);
+            memset(buf, 1, s);
+            struct ibv_mr *mr = kind ? imr : mr_reg(&D, buf, s, 1, 0);
+            if (!mr) DIE("explicit ODP registration of %zu bytes failed: %s", s, strerror(errno));
+            mr_prefetch(&D, mr, buf, s);              /* first call maps the pages (not timed) */
+            odp_ctr_t c0;
+            odp_ctr_read(D.name, &c0);
+            int fails = 0;
+            for (int i = 0; i < PF_MAPPED_REPS; i++) {
+                double t0 = now_us();
+                if (mr_prefetch(&D, mr, buf, s)) fails++;
+                t[i] = now_us() - t0;
+            }
+            pf_stats(kn, s, "mapped", t, PF_MAPPED_REPS, fails, &c0);
+            if (!kind) ibv_dereg_mr(mr);
+            munmap(buf, s);
+
+            /* -- fresh -- */
+            odp_ctr_read(D.name, &c0);
+            fails = 0;
+            for (int i = 0; i < PF_FRESH_BUFS; i++) {
+                char *fb = mmap(NULL, s, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+                if (fb == MAP_FAILED) DIE("mmap %zu", s);
+                memset(fb, 1, s);                     /* CPU-touched, not mapped for the HCA */
+                struct ibv_mr *fmr = kind ? imr : mr_reg(&D, fb, s, 1, 0);
+                if (!fmr) DIE("explicit ODP registration of %zu bytes failed: %s", s, strerror(errno));
+                double t0 = now_us();
+                if (mr_prefetch(&D, fmr, fb, s)) fails++;
+                t[i] = now_us() - t0;
+                if (!kind) ibv_dereg_mr(fmr);
+                munmap(fb, s);
+            }
+            pf_stats(kn, s, "fresh", t, PF_FRESH_BUFS, fails, &c0);
+        }
+    }
+    if (imr) ibv_dereg_mr(imr);
+}
+
 static void run_probe(void)
 {
     printf("PROBE,device=%s,fw=%s,odp_build_support=%d,odp_caps_known=%d,general=0x%llx,rc=0x%x,"
@@ -272,7 +349,7 @@ static void run_probe(void)
 static void usage(void)
 {
     fprintf(stderr,
-        "usage: verbs_pingpong [-c server] [-p port] [-d dev] [-t lat|bw|reg|probe] [-m pin|odp|iodp]\n"
+        "usage: verbs_pingpong [-c server] [-p port] [-d dev] [-t lat|bw|reg|probe|prefetch] [-m pin|odp|iodp]\n"
         "       [-n iters=1000] [-w warmup=0] [-a minsize=1] [-b maxsize=1M] [-x (separate buffers)]\n"
         "       [-I size (print every iteration)] [-r rnr_code=12] [-W window=64] [-R reps=1]\n");
     exit(2);
@@ -287,7 +364,8 @@ int main(int argc, char **argv)
         case 'p': o.port = atoi(optarg); break;
         case 'd': o.dev = optarg; break;
         case 't': o.test = !strcmp(optarg, "lat") ? T_LAT : !strcmp(optarg, "bw") ? T_BW :
-                           !strcmp(optarg, "reg") ? T_REG : !strcmp(optarg, "probe") ? T_PROBE : -1;
+                           !strcmp(optarg, "reg") ? T_REG : !strcmp(optarg, "probe") ? T_PROBE :
+                           !strcmp(optarg, "prefetch") ? T_PREFETCH : -1;
                   if (o.test < 0) usage(); break;
         case 'm': o.mode = !strcmp(optarg, "pin") ? M_PIN : !strcmp(optarg, "odp") ? M_ODP :
                            !strcmp(optarg, "iodp") ? M_IODP : -1;
@@ -316,7 +394,8 @@ int main(int argc, char **argv)
            mode_name[o.mode], o.test >= T_REG ? "single" : is_server ? "server" : "client",
            o.rnr, rnr_code_to_ms(o.rnr), o.iters, o.warmup);
 
-    if (o.test == T_PROBE) { run_probe(); return 0; }
+    if (o.test == T_PROBE)    { run_probe(); return 0; }
+    if (o.test == T_PREFETCH) { run_prefetch(); return 0; }
     if (o.test == T_REG)   { if (o.reps < 2) o.reps = 5; if (o.max < (256u << 20)) o.max = 256u << 20; run_reg(); return 0; }
 
     if (o.mode != M_PIN && !odp_build_support()) DIE("this binary was built without an ODP API");

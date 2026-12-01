@@ -1,0 +1,90 @@
+#!/bin/bash
+#==============================================================================
+# 05_kernel_prefetch_diag.pbs  -  follow-up (a) of D-025 (1 node, ~2 min)
+#
+# READ-ONLY diagnostics on one compute node + one single-process timing test:
+#   1. kernel settings that can invalidate ODP mappings (cat only, nothing is
+#      changed): automatic NUMA balancing, transparent huge pages, zone reclaim
+#   2. numactl --hardware (if installed), /proc/vmstat NUMA/THP/migration counters
+#   3. verbs_pingpong -t prefetch : time of ONE ibv_exp_prefetch_mr call on
+#      explicit-ODP and implicit keys, 4 KB-4 MB, pages already mapped
+#      ("mapped", 200 calls) vs. fresh pages ("fresh", 20 buffers)
+#
+# Submit from the repository root with student4's qsub wrapper:
+#     qsub cluster_scripts/05_kernel_prefetch_diag.pbs
+# Results: /home/student4/.pbs_route/output/odp_results/diag_<JOBID>/ (D-022)
+#==============================================================================
+#PBS -N odp_diag
+#PBS -q workq
+#PBS -l nodes=1:ppn=20
+#PBS -l walltime=00:10:00
+#PBS -j oe
+
+set -u
+#------------------------------------------------------------------------------
+# Locate the repository root (same logic as job 02 - see comments there).
+#------------------------------------------------------------------------------
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+DIAG=$(mktemp /tmp/odp_diag.XXXXXX 2>/dev/null) || DIAG=""
+trap '[ -n "$DIAG" ] && rm -f "$DIAG"' EXIT
+d() { if [ -n "$DIAG" ]; then echo "$*" | tee -a "$DIAG"; else echo "$*"; fi; }
+d "===== job start $(date) on $(hostname) ====="
+d "PBS_JOBID       = ${PBS_JOBID:-<unset>}"
+d "PBS_O_WORKDIR   = ${PBS_O_WORKDIR:-<unset>}"
+REPO_ROOT=""
+for cand in "${PBS_O_WORKDIR:-}" "${PBS_O_WORKDIR:+${PBS_O_WORKDIR}/..}" "$DEFAULT_REPO"; do
+    [ -n "$cand" ] || continue
+    if [ -f "$cand/build.sh" ] && [ -d "$cand/src" ] && [ -f "$cand/cluster_scripts/lib_pair.sh" ]; then
+        REPO_ROOT=$(cd "$cand" && pwd -P)
+        d "candidate $cand : OK"
+        break
+    fi
+    d "candidate $cand : rejected"
+done
+if [ -z "$REPO_ROOT" ]; then
+    d "ERROR: repository root not found on $(hostname). Stopping before any work."
+    exit 1
+fi
+cd "$REPO_ROOT" || { d "ERROR: cannot cd to $REPO_ROOT"; exit 1; }
+HELPER="$REPO_ROOT/cluster_scripts/lib_pair.sh"
+d "resolved repo   = $REPO_ROOT"
+d "id              = $(id 2>&1)"
+d "HOME            = ${HOME:-<unset>}  (printed only; not used - D-022)"
+. "$HELPER" || { d "ERROR: could not load $HELPER"; exit 1; }
+results_init diag || exit 1          # single node: no node B, no pbsdsh needed
+start_job_log
+[ -n "$DIAG" ] && cat "$DIAG"
+
+echo "===== Step 0: build (into $BIN) ====="
+bash build.sh "$BIN" || { echo "STOPPING: build failed (log: $BIN/build.log)"; exit 1; }
+
+echo "===== Step 1: kernel settings (read-only) on $(hostname) ====="
+for f in /proc/sys/kernel/numa_balancing \
+         /proc/sys/kernel/numa_balancing_scan_delay_ms \
+         /proc/sys/kernel/numa_balancing_scan_period_min_ms \
+         /proc/sys/kernel/numa_balancing_scan_period_max_ms \
+         /proc/sys/kernel/numa_balancing_scan_size_mb \
+         /sys/kernel/mm/transparent_hugepage/enabled \
+         /sys/kernel/mm/transparent_hugepage/defrag \
+         /sys/kernel/mm/transparent_hugepage/khugepaged/defrag \
+         /sys/kernel/mm/transparent_hugepage/khugepaged/pages_to_scan \
+         /sys/kernel/mm/transparent_hugepage/khugepaged/scan_sleep_millisecs \
+         /proc/sys/vm/zone_reclaim_mode \
+         /proc/sys/vm/swappiness; do
+    echo "$f = $(cat "$f" 2>&1)"
+done | tee "$OUT/kernel_settings.txt"
+
+echo "===== Step 2: NUMA topology and vmstat counters (read-only) ====="
+if command -v numactl >/dev/null 2>&1; then numactl --hardware > "$OUT/numactl_hardware.txt" 2>&1; cat "$OUT/numactl_hardware.txt"
+else echo "numactl not installed" | tee "$OUT/numactl_hardware.txt"; fi
+grep -E '^(numa_|pgmigrate|thp_|compact_)' /proc/vmstat > "$OUT/vmstat_before.txt"
+cat "$OUT/vmstat_before.txt"
+
+echo "===== Step 3: prefetch call timing (single process) ====="
+timeout 300 "$BIN/verbs_pingpong" -t prefetch > "$OUT/prefetch_timing.txt" 2>&1
+echo "exit code: $?"
+grep -E '^(INFO|PF)' "$OUT/prefetch_timing.txt"
+
+grep -E '^(numa_|pgmigrate|thp_|compact_)' /proc/vmstat > "$OUT/vmstat_after.txt"
+echo "===== DONE $(date) ====="
+echo "Results folder: $OUT"
