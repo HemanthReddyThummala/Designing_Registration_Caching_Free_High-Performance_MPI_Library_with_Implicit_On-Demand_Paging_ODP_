@@ -1,0 +1,9 @@
+quantity,scheme,ours_mean,paper,unit,ours_relative_to_pin,paper_relative_to_pin,note
+Fig11a 256KB,Pin-down,72.594,40.54,us,1.000,1.000,different hardware: compare ratios to Pin-down and not absolutes
+Fig11a 256KB,Explicit-ODP,95.130,40.49,us,1.310,0.999,different hardware: compare ratios to Pin-down and not absolutes
+Fig11a 256KB,Implicit-ODP-Basic,73.788,51.36,us,1.016,1.267,different hardware: compare ratios to Pin-down and not absolutes
+Fig11a 256KB,Implicit-ODP-Optimal,100.006,40.04,us,1.378,0.988,different hardware: compare ratios to Pin-down and not absolutes
+Fig11b 256KB,Pin-down,3943.954,11782.91,MB/s,1.000,1.000,different hardware: compare ratios to Pin-down and not absolutes
+Fig11b 256KB,Explicit-ODP,3398.508,11794.57,MB/s,0.862,1.001,different hardware: compare ratios to Pin-down and not absolutes
+Fig11b 256KB,Implicit-ODP-Basic,3941.209,7773.62,MB/s,0.999,0.660,different hardware: compare ratios to Pin-down and not absolutes
+Fig11b 256KB,Implicit-ODP-Optimal,3337.569,11782.62,MB/s,0.846,1.000,different hardware: compare ratios to Pin-down and not absolutes

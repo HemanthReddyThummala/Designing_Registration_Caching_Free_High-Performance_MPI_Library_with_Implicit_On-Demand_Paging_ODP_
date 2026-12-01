@@ -1,6 +1,6 @@
 # PROJECT STATE
 
-_Last updated: 2026-12-01 (assistant) — D-022 implemented, job 34026 (verbs experiments) completed and analysed. Main status record (history: PROGRESS_LOG.md, reasons: DECISIONS.md, consolidated context: CHATGPT_HANDOVER.md)._
+_Last updated: 2026-12-01 (assistant) — jobs 34026 (verbs) and 34027 (protocol schemes, Fig. 11) completed and analysed. Main status record (history: PROGRESS_LOG.md, reasons: DECISIONS.md, consolidated context: CHATGPT_HANDOVER.md)._
 
 ## Reproduction objective
 Reproduce and evaluate, as faithfully as our cluster allows, the HiPC 2017 paper
@@ -52,14 +52,14 @@ Legend: ✅ VERIFIED (raw output read by the assistant from the cluster) · 🟢
 |---|---|---|
 | Common layer | `src/odp_common.[ch]` | builds + runs on cluster ✅ (job 33090) |
 | Verbs experiments | `src/verbs_pingpong.c` | all job-02 steps completed and **analysed (job 34026)** ✅ |
-| Four schemes | `src/proto_bench.c` | smoke tests PASS ×4 (quick mode, ≤1 MB) ✅; full runs (job 03) not done |
+| Four schemes | `src/proto_bench.c` | full runs done (job 34027): 13/13 validation PASS ✅; performance differs from the paper (see below) |
 | Build | `build.sh` | works ✅ (flags: VERBS_EXP, EXP_QUERY, EXP_ATTR_RESERVED, EXP_ODP_IMPLICIT_BIT, EXP_ODP_MAX_SIZE, EXP_REG_MR, EXP_IMPLICIT_MR_SIZE, EXP_PREFETCH, IBV_ACCESS_ON_DEMAND) |
 | Job 02 | `cluster_scripts/02_verbs_experiments.pbs` | completed twice: job 33090 (old result location) and **job 34026 (D-022 location, analysed)** ✅ |
-| Job 03 | `cluster_scripts/03_mpi_level_experiments.pbs` | uses the D-022 location; **not submitted** — next step, needs approval |
+| Job 03 | `cluster_scripts/03_mpi_level_experiments.pbs` | **completed once (job 34027)**, all 13 runs validated, analysed ✅ |
 | Job 04 export | `cluster_scripts/04_export_results.pbs` | uncommitted; **no longer needed** (34026 replaces 33090's inaccessible data) |
 | Launcher | `cluster_scripts/lib_pair.sh` | works ✅; writes to the wrapper output area with umask 022 (D-022) |
 | Analysis | `analysis/collect.py`, `plot.py`, `paper_values.csv` | **run on job 34026** ✅ (CSV in `analysis/csv/`, figures in `analysis/figures/`, local, uncommitted) |
-| Results report | `reports/JOB_34026_VERBS_RESULTS.md` | written ✅ (local, uncommitted — awaiting approval) |
+| Results reports | `reports/JOB_34026_VERBS_RESULTS.md` (+ `reports/figures_34026/`), `reports/JOB_34027_PROTOCOL_RESULTS.md` (+ `reports/figures_34027/`) | written ✅ (local; commit awaiting the student's OK on the file list) |
 | Sanitised audit | `evidence/system_audit_output.sanitized.txt` | committed (`686c9e3`) ✅ |
 
 ## Completed experiments
@@ -76,19 +76,27 @@ Legend: ✅ VERIFIED (raw output read by the assistant from the cluster) · 🟢
 - Smoke tests PASS ×4 again; Basic/Optimal: 0 registrations, 0 pinned; Basic copies ~20× more.
 - perftest cross-check: pinned = `--odp` latency (warm-up hides faults); our harness ~1.2–3 µs slower in absolute terms (D-024).
 
+**Job 34027** (2026-12-01, commit `eb799bf`, ~3.5 min; report `reports/JOB_34027_PROTOCOL_RESULTS.md`):
+- 4 schemes × 3 reps + 1 ablation; **13/13 VALIDATION PASS** (25.2 MB checked per side).
+- ≤ 16 KB: all four schemes equal (**agrees with the paper**).
+- Basic/Optimal: 0 registrations, no cache, 0 B pinned (VmPin baseline ~2.4 MB) vs Pin-down 27.2 MB pinned, Explicit-ODP 10.5 MB pinned (**Fig. 13 idea agrees**); Basic copies ~58× more bytes.
+- Rendezvous range: **paper's Fig. 11 result NOT reproduced** — 256 KB latency relative to Pin-down: Explicit-ODP 1.31 (paper 1.00), Basic 1.02 (paper 1.27), Optimal 1.38 (paper 0.99); bandwidth: 0.86 / 1.00 / 0.85 (paper 1.00 / 0.66 / 1.00). Basic latency ×9.4 at 2 MB and ×3.0 at 4 MB.
+- Evidence: ~+14 µs per rendezvous message for both prefetching schemes where no faults occur (2 prefetch calls/message → ≈ 7 µs per call, inferred); ~2 000–3 300 invalidated pages and repeated faults per run at ≥ 1 MB for ODP schemes only (cause unverified; hypothesis: kernel page migration such as NUMA balancing).
+- Ablation (Optimal without prefetch, 1 run) is confounded: it also disables the start-up prefetch of eager buffers (D-025).
+
 ## Pending work
-1. Job 03 (Fig. 11 latency/bandwidth of the 4 schemes, 3 reps + no-prefetch ablation, ~10–20 min on 2 nodes) — **needs approval**.
-2. Analyse job 03 → extend the report (Fig. 11, Fig. 13 prototype-level).
-3. Final report (reproduced / not reproduced / differences).
-4. Decide which generated files to commit (report, CSV, figures, raw results) — **needs approval**.
+1. Commit the two reports + their figures (student asked to see the file list first).
+2. Optional follow-ups to explain the Fig. 11 differences (D-025): read-only diagnostic job (NUMA balancing / THP settings, prefetch call latency), corrected ablation with 3 reps, RNR sweep for Basic/Optimal — **each needs approval**.
+3. Final report (reproduced / not reproduced / differences / limitations).
 
 ## Current blockers
-- None technical. Waiting for approvals (job 03 submission; committing report/results).
+- None technical. Waiting for the student's OK on the commit file list, and a decision on the optional follow-up experiments.
 
 ## Exact next action
-Student approves (a) committing `reports/JOB_34026_VERBS_RESULTS.md` (+ optionally `analysis/figures/`), and (b) submitting job 03 once.
+Student confirms the commit file list (reports + figures + docs + `analysis/plot.py`) and decides whether to run the D-025 follow-up experiments or go straight to the final report.
 
 ## Where results are
 - **Job 34026:** cluster `/home/student4/.pbs_route/output/odp_results/verbs_34026/` (95 files); laptop copy `results/verbs_34026/` (92 entries, executables excluded; uncommitted); job log `/home/student4/.pbs_route/output/student4_20261201_212155_807324595.out/.err`.
 - Job 33090: log `/home/student4/.pbs_route/output/student4_20261128_071248_528175897.out`; per-run files in `/home/student3/odp_results/verbs_33090/` (not accessed, superseded by 34026).
+- **Job 34027:** cluster `/home/student4/.pbs_route/output/odp_results/mpi_34027/` (34 files); laptop copy `results/mpi_34027/` (uncommitted); job log `/home/student4/.pbs_route/output/student4_20261201_213334_629711408.out/.err`.
 - Future jobs: `/home/student4/.pbs_route/output/odp_results/<name>_<JOBID>/`.

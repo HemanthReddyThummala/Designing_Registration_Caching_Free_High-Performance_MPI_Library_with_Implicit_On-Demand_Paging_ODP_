@@ -110,6 +110,24 @@ def main():
         finish(ax, fig, "fig5_first_iteration.png",
                "Related to paper Fig. 5: first-iteration vs median latency,\nfresh buffer per size",
                ylabel="Latency (us)")
+        # paper Fig. 5 itself: pages loaded by page faults per message size,
+        # summed over both sides (client row + server row), from sysfs counters
+        pages = defaultdict(dict)
+        for r in read("verbs_lat"):
+            if r["separate"] != "1" or r["mode"] == "pin":
+                continue
+            kv = dict(p.split("=") for p in r["odp_counters"].split(";") if "=" in p)
+            if "num_page_fault_pages" in kv:
+                pages[r["mode"]][int(r["size"])] = pages[r["mode"]].get(int(r["size"]), 0) + int(kv["num_page_fault_pages"])
+        if pages:
+            fig2, ax2 = plt.subplots(figsize=(6, 4))
+            for mode, d in sorted(pages.items()):
+                xs = sorted(d)
+                ax2.plot(xs, [d[x] for x in xs], marker="o", ms=3, label=LABEL.get(mode, mode) + " (both sides)")
+            ax2.set_yscale("log", base=2)
+            finish(ax2, fig2, "fig5_pages_loaded.png",
+                   "Ours vs paper Fig. 5: pages loaded by ODP page faults per message size\n"
+                   "(sysfs num_page_fault_pages, sender + receiver)", ylabel="Total num. of loaded pages")
         # counters table (text), because counter names depend on the driver
         with open(os.path.join(FIG, "fig5_odp_counters.txt"), "w") as f:
             f.write("mode,size,client_side_odp_counter_deltas\n")
@@ -168,24 +186,37 @@ def main():
             # results obtained with the arena substitute must never look like true implicit ODP
             lab = LABEL.get(scheme, scheme) + (" (EMULATED: explicit-ODP arena)" if key == "arena" else "")
             draw(ax, d, lab)
+        # our ablation (single run): Optimal without prefetch - clearly labelled, not a paper scheme
+        raw = read("proto_lat" if "latency" in val else "proto_bw")
+        abl = sorted((int(r["size"]), float(r[val])) for r in raw
+                     if r["role"] == "client" and r["run"].startswith("optimal_noprefetch"))
+        if abl:
+            ax.plot([a[0] for a in abl], [a[1] for a in abl], ls=":", color="k", marker="x", ms=3,
+                    label="Optimal WITHOUT prefetch (our ablation, 1 run)")
         if "latency" in val:
             ax.set_yscale("log")
         finish(ax, fig, fname, title + "\n(band = min..max over repetitions)", ylabel=ylab)
 
     # ---- comparison table at 256 KB (the size the paper quotes) -------------
-    lines = ["quantity,scheme,ours_mean,paper,unit,note"]
+    lines = ["quantity,scheme,ours_mean,paper,unit,ours_relative_to_pin,paper_relative_to_pin,note"]
     for table, val, fid, unit in [("proto_lat_agg", "latency_us", "Fig11a", "us"), ("proto_bw_agg", "MBps", "Fig11b", "MB/s")]:
         ours = {r["scheme"]: r for r in read(table) if r["size"] == "262144"}
         keys = {r["scheme"]: r["key"] for r in read(table) if r["size"] == "262144"}
-        for p in paper(fid, "MPI"):
+        prows = paper(fid, "MPI")
+        ppin = [float(p["value"]) for p in prows if p["scheme"] == "Pin-down"]
+        opin = float(ours["pin"][val + "_mean"]) if "pin" in ours else None
+        for p in prows:
             sch = {"Pin-down": "pin", "Explicit-ODP": "xodp", "Implicit-ODP-Basic": "basic",
                    "Implicit-ODP-Optimal": "optimal"}[p["scheme"]]
             o = ours.get(sch)
-            note = "different hardware: compare trends not absolutes"
+            note = "different hardware: compare ratios to Pin-down and not absolutes"
             if keys.get(sch) == "arena":
                 note += "; ours = EMULATED implicit ODP (explicit-ODP arena)"
-            lines.append("%s 256KB,%s,%s,%s,%s,%s" %
-                         (fid, p["scheme"], o[val + "_mean"] if o else "not measured", p["value"], unit, note))
+            orel = "%.3f" % (float(o[val + "_mean"]) / opin) if (o and opin) else "n/a"
+            prel = "%.3f" % (float(p["value"]) / ppin[0]) if ppin else "n/a"
+            lines.append("%s 256KB,%s,%s,%s,%s,%s,%s,%s" %
+                         (fid, p["scheme"], o[val + "_mean"] if o else "not measured", p["value"], unit,
+                          orel, prel, note))
     with open(os.path.join(FIG, "comparison_256KB.csv"), "w") as f:
         f.write("\n".join(lines) + "\n")
     print("wrote", os.path.join(FIG, "comparison_256KB.csv"))

@@ -182,6 +182,14 @@ Each decision: what, why, alternatives, why rejected. Never delete old entries �
 - **Average vs. median:** with 0 warm-up iterations (paper method) the 1000-iteration *average* includes the one-time page-fault cost (~1.5–2.5 ms → +1.5–2.5 µs on the average); the *median* removes it. Both are reported.
 - **Clock note:** compute-node clocks were ~38 min behind the login node during job 34026 (job log 20:43–20:46, file times 21:21–21:24). Only relative times inside a node are used, so measurements are unaffected.
 
+## D-025 (2026-12-01): How the job 34027 (Fig. 11) results are reported
+- **Reported as "not reproduced on our system"**: Optimal is slower than Pin-down in the rendezvous range and Basic is not worse up to 1 MB — opposite to the paper's Fig. 11 ordering. Agreement is claimed only where measured: equal performance ≤ 16 KB; no registrations/cache/pinning for Basic and Optimal.
+- **Comparisons are made as ratios to Pin-down** (`comparison_256KB.csv` now has `ours_relative_to_pin` and `paper_relative_to_pin`), because absolute numbers differ by hardware.
+- **Explanations are labelled as interpretation**, with the counters that support them: per-call prefetch cost (≈ 7 µs, inferred from +14 µs/message with 2 calls and 0 faults), kernel-driven ODP invalidations causing re-faults at ≥ 1 MB (cause unverified), copy hidden by the slower link for Basic (unverified).
+- **Ablation flaw acknowledged:** `proto_bench -P` turns off both the per-message prefetch and the start-up prefetch of the eager buffers. Its results are shown (dotted line, "1 run") but not used as proof. A fix would split the option into two (code change, needs approval).
+- **Alternatives considered:** tuning our implementation until it matches the paper (rejected — would bias the reproduction; any optimisation must be labelled as ours); dropping the ablation from the plots (rejected — hiding a run is worse than explaining it).
+- **Follow-ups proposed (not run):** read-only kernel-settings + prefetch-latency diagnostic job; corrected ablation × 3; RNR sweep for Basic/Optimal at 1–4 MB.
+
 ## Known differences from the paper (so far)
 | Aspect | Paper | Ours | Effect |
 |---|---|---|---|

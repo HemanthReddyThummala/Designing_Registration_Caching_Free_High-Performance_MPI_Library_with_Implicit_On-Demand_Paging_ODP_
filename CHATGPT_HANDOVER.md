@@ -1,6 +1,6 @@
 # CHATGPT / ASSISTANT HANDOVER — NHPC Implicit-ODP project
 
-_Last updated: 2026-12-01 (after job 34026). Consolidated context. Main status record: PROJECT_STATE.md; history: PROGRESS_LOG.md; rationale: DECISIONS.md (D-001 … D-024). If this file and PROJECT_STATE.md disagree, PROJECT_STATE.md wins._
+_Last updated: 2026-12-01 (after jobs 34026 and 34027). Consolidated context. Main status record: PROJECT_STATE.md; history: PROGRESS_LOG.md; rationale: DECISIONS.md (D-001 … D-025). If this file and PROJECT_STATE.md disagree, PROJECT_STATE.md wins._
 
 ## 1. Objective and paper
 - Paper: M. Li, X. Lu, H. Subramoni, D. K. Panda, **"Designing Registration Caching Free High-Performance MPI Library with Implicit On-Demand Paging (ODP) of InfiniBand"**, HiPC 2017, pp. 62–71, DOI 10.1109/HiPC.2017.00017. PDF in repo root.
@@ -12,12 +12,13 @@ _Last updated: 2026-12-01 (after job 34026). Consolidated context. Main status r
 - Local (Windows): `C:\Academics\SEM-5\NHPC\Project`
 - Cluster work area (only permitted project area): `/home/student4/BT2024105/`; repo clone: `/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_` ✅
 - Job results (D-022): `/home/student4/.pbs_route/output/odp_results/<name>_<JOBID>/`; job logs: `/home/student4/.pbs_route/output/student4_<timestamp>.out/.err`.
-- Local result copies (uncommitted): `results/<name>_<JOBID>/`; CSV `analysis/csv/`; figures `analysis/figures/`; report `reports/JOB_34026_VERBS_RESULTS.md`.
+- Local result copies (uncommitted, git-ignored): `results/<name>_<JOBID>/`; CSV `analysis/csv/`; scratch figures `analysis/figures/`.
+- Reports (with their own figure copies): `reports/JOB_34026_VERBS_RESULTS.md` + `reports/figures_34026/`; `reports/JOB_34027_PROTOCOL_RESULTS.md` + `reports/figures_34027/`.
 
 ## 3. Git state
-- Branch `master`. Pushed: `686c9e3` (D-022 scripts + sanitised audit) on top of `b63acac` (docs) and `5303d0f`. The documentation commit made right after this update is recorded in PROGRESS_LOG.md.
-- Commits use the student's own git identity; **never** add AI/co-author trailers.
-- Uncommitted on purpose: `cluster_scripts/04_export_results.pbs` (no longer needed), `results/`, `analysis/csv/`, `analysis/figures/`, `reports/` (awaiting approval), original `system_audit_output.txt` (cluster only).
+- Branch `master`. Pushed: `eb799bf` (docs after 34026) ← `686c9e3` (D-022 scripts + sanitised audit) ← `b63acac` ← `5303d0f`. Later commits: see PROGRESS_LOG.md.
+- Commits use the student's own git identity; **never** add AI/co-author trailers. The student wants to see the exact file list before each commit of reports/figures.
+- Uncommitted on purpose: `cluster_scripts/04_export_results.pbs` (no longer needed), `results/`, `analysis/csv/`, `analysis/figures/` (git-ignored), original `system_audit_output.txt` (cluster only).
 
 ## 4. Cluster
 - Login `master.local` (SSH alias `nhpc` on the laptop; assistant uses `ssh -o BatchMode=yes -i ~/.ssh/nhpc_key nhpc`; IP not stored in the repo). **PBS Professional 14.0.1**, queue `workq`, 8 nodes compute00–07 (2 × Xeon E5-2630 v4 @ 2.2 GHz, 20 cores / 40 threads, 125 GB). Cluster git 1.8.3.1. `/home` 99 % full.
@@ -42,8 +43,13 @@ _Last updated: 2026-12-01 (after job 34026). Consolidated context. Main status r
   - smoke tests PASS ×4; Basic/Optimal 0 registrations, 0 pinned (VmPin ~2.4 MB queue memory); Basic copies ~20× more.
   - perftest: 2 B 1.06 µs, pinned = `--odp`; our harness has ~1.2–3 µs fixed overhead (D-024).
 
+- **Job 34027** (job 03, commit eb799bf) — analysed, see `reports/JOB_34027_PROTOCOL_RESULTS.md`:
+  - 13/13 validation PASS. ≤ 16 KB all four schemes equal (**agrees with paper**). Basic/Optimal: 0 registrations, no cache, 0 B pinned; Pin-down 27.2 MB pinned, Explicit-ODP 10.5 MB pinned (**Fig. 13 idea agrees**).
+  - **Fig. 11 ordering NOT reproduced:** 256 KB latency / Pin-down — Explicit 1.31, Basic 1.02, Optimal 1.38 (paper 1.00 / 1.27 / 0.99); bandwidth 0.86 / 1.00 / 0.85 (paper 1.00 / 0.66 / 1.00). Basic ×9.4 latency at 2 MB, ×3.0 at 4 MB.
+  - Evidence: +14 µs/message for prefetching schemes with 0 faults (≈ 7 µs per prefetch call, inferred); ~2–3 k invalidated pages + re-faults at ≥ 1 MB for ODP schemes (cause unverified). Ablation run confounded (D-025).
+
 ## 7. Not yet completed
-- Job 03: Fig. 11 latency/bandwidth of the 4 schemes (3 reps + no-prefetch ablation) and prototype-level Fig. 13.
+- Optional follow-ups to explain Fig. 11 (D-025): read-only diagnostic job (NUMA balancing / THP settings, prefetch call latency), corrected ablation × 3, RNR sweep for Basic/Optimal — need approval.
 - Final report. Fig. 12 (applications) will **not** be reproduced (D-008).
 
 ## 8. Known problems / limitations
@@ -55,12 +61,12 @@ _Last updated: 2026-12-01 (after job 34026). Consolidated context. Main status r
 D-005 standalone strategy · D-006 arena substitute · D-007 parameters (eager 16 KB, chunk 16 KB, credits 256+128, OSU iterations) · D-008 no applications · D-012/D-017 pbsdsh only, by index · D-015 POSIX scripts · D-016/D-022 results outside the repo, in the wrapper output area · D-018 jobs run as student3 · D-020/D-024 interpretation rules · D-021 directory rule · D-023 sanitised audit.
 
 ## 10. Current phase
-**Phase F (benchmarks):** verbs-level part done and analysed; protocol-level part (job 03) is next.
+**Phase F → G:** verbs-level (34026) and protocol-level (34027) benchmarks done and analysed; deciding on optional explanatory follow-ups, then final report.
 
 ## 11. Exact next steps
-1. Student approval: commit `reports/JOB_34026_VERBS_RESULTS.md` (+ optionally figures).
-2. Student approval: submit job 03 once (`qsub cluster_scripts/03_mpi_level_experiments.pbs` from the repo root; ~10–20 min, 2 nodes).
-3. Copy results, run collect.py/plot.py, extend the report with Fig. 11 / Fig. 13, write the final report.
+1. Student confirms the commit list (two reports + their figures + docs + `analysis/plot.py`) → commit and push.
+2. Student decides on the D-025 follow-ups (each a separate approval).
+3. Final report (reproduced / not reproduced / differences / limitations).
 
 ## 12. PBS jobs and logs
 | Job | Script | Outcome |
@@ -71,9 +77,10 @@ D-005 standalone strategy · D-006 arena substitute · D-007 parameters (eager 1
 | 33086 | 02 | failed: `pbsdsh -h` unsupported → D-017 |
 | 33090 | 02 | completed; log `…/output/student4_20261128_071248_528175897.out`; per-run files inaccessible (student3 home) |
 | **34026** | 02 | **completed + analysed**; log `…/output/student4_20261201_212155_807324595.out`; results `…/output/odp_results/verbs_34026/` |
+| **34027** | 03 | **completed + analysed**; log `…/output/student4_20261201_213334_629711408.out`; results `…/output/odp_results/mpi_34027/` |
 
 ## 13. Do NOT repeat
-- Do not re-run job 02 (34026 is complete and analysed).
+- Do not re-run job 02 (34026) or job 03 (34027) as they are — both complete and analysed; only changed/corrected experiments are worth new jobs.
 - Do not use `qsub -v`, `pbsdsh -h`, bash-only syntax in job scripts, SSH between nodes, `ssh student3@localhost`, chmod/chown/sudo, writes into the repo or into `/home/student3` from jobs.
 - Do not claim full reproduction or call the accepted implicit registration "vendor-supported implicit ODP".
 - Do not commit raw results/figures without the student's approval.
