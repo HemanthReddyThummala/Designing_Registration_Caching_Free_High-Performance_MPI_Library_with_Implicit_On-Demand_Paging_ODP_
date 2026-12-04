@@ -15,3 +15,6 @@ results/**/bin/proto_bench
 # Torque job output files written into the submit folder
 odp_*.o[0-9]*
 odp_*.e[0-9]*
+
+# downloaded third-party source (rebuilt from the official tarball by mpi/build_mvapich2.sh)
+third_party/
