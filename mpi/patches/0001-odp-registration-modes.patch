@@ -1,0 +1,268 @@
+diff --git a/src/mpid/ch3/channels/common/src/reg_cache/dreg.c b/src/mpid/ch3/channels/common/src/reg_cache/dreg.c
+index fdbe416..a8dab33 100644
+--- a/src/mpid/ch3/channels/common/src/reg_cache/dreg.c
++++ b/src/mpid/ch3/channels/common/src/reg_cache/dreg.c
+@@ -951,6 +951,15 @@ void flush_dereg_mrs_external()
+ /*
+  * will return a NULL pointer if registration fails
+  */
++#if !defined(NEMESIS_BUILD)
++/* NHPC ODP patch: with MV2_ODP_MODE=implicit the whole address space is
++ * registered once, so the registration cache is bypassed completely: every
++ * dreg_register() returns this single entry holding the implicit key(s); no
++ * lookup, no insertion, no eviction, no pinning (paper Sec. IV-B). */
++static dreg_entry mv2_odp_implicit_dreg;
++unsigned long mv2_odp_dreg_bypass = 0;
++#endif
++
+ dreg_entry *dreg_register(void* buf, size_t len)
+ {
+     int rc, i = 0;
+@@ -958,6 +967,20 @@ dreg_entry *dreg_register(void* buf, size_t len)
+     MPIDI_STATE_DECL(MPID_GEN2_DREG_REGISTER);
+     MPIDI_FUNC_ENTER(MPID_GEN2_DREG_REGISTER);
+ 
++#if !defined(NEMESIS_BUILD)
++    if (mv2_odp_get_mode() == 2) {
++        int h;
++        for (h = 0; h < rdma_num_hcas; ++h)
++            mv2_odp_implicit_dreg.memhandle[h] =
++                mv2_odp_implicit_mr(mv2_MPIDI_CH3I_RDMA_Process.ptag[h], h);
++        mv2_odp_implicit_dreg.is_valid = 1;
++        mv2_odp_implicit_dreg.refcount = 1;
++        ++mv2_odp_dreg_bypass;
++        MPIDI_FUNC_EXIT(MPID_GEN2_DREG_REGISTER);
++        return &mv2_odp_implicit_dreg;
++    }
++#endif
++
+ #if !defined(DISABLE_PTMALLOC)
+     lock_dreg();
+ 
+@@ -1030,6 +1053,11 @@ dreg_entry *dreg_register(void* buf, size_t len)
+ 
+ void dreg_unregister(dreg_entry* d)
+ {
++#if !defined(NEMESIS_BUILD)
++    if (d == &mv2_odp_implicit_dreg) {       /* NHPC ODP patch: nothing to release */
++        return;
++    }
++#endif
+ #if !defined(DISABLE_PTMALLOC)
+     lock_dreg();
+ #endif /* !defined(DISABLE_PTMALLOC) */
+diff --git a/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c b/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
+index 3a18426..b318b96 100644
+--- a/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
++++ b/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
+@@ -27,9 +27,159 @@ do {                                                          \
+ 
+ extern int g_atomics_support;
+ 
++/*===========================================================================
++ * NHPC reproduction patch: On-Demand Paging (ODP) registration modes
++ * (Li et al., "Designing Registration Caching Free High-Performance MPI
++ *  Library with Implicit ODP of InfiniBand", HiPC 2017)
++ *
++ *   MV2_ODP_MODE=pin       (default) original MVAPICH2: pinned registration
++ *                          + registration cache
++ *   MV2_ODP_MODE=explicit  user buffers registered with explicit ODP
++ *                          (IBV_EXP_ACCESS_ON_DEMAND) through the normal
++ *                          registration cache; vbuf pools stay pinned
++ *   MV2_ODP_MODE=implicit  ONE implicit ODP registration of the whole address
++ *                          space per HCA, created on first use; every
++ *                          register_memory()/vbuf pool/dreg_register() returns
++ *                          it -> no per-buffer registration, no registration
++ *                          cache bookkeeping, nothing pinned
++ *   MV2_ODP_PREFETCH=0|1   prefetch after explicit-ODP registration (default 1)
++ *   MV2_ODP_STATS=1        print per-process counters and VmPin at exit
++ *===========================================================================*/
++#include <infiniband/verbs_exp.h>
++#include <unistd.h>
++
++int mv2_odp_mode = -1;          /* -1 = env not read yet */
++static int mv2_odp_prefetch = 1;
++static int mv2_odp_stats = 0;
++static struct ibv_mr *mv2_implicit_mr[MAX_NUM_HCAS];
++static unsigned long mv2_odp_n_register = 0;      /* register_memory() calls      */
++static unsigned long mv2_odp_n_real_reg = 0;      /* real ibv registrations       */
++static unsigned long mv2_odp_n_implicit_ret = 0;  /* calls served by implicit key */
++static unsigned long mv2_odp_n_prefetch = 0, mv2_odp_n_prefetch_fail = 0;
++
++static long mv2_odp_vmpin_kb(void)
++{
++    FILE *f = fopen("/proc/self/status", "r");
++    char line[256];
++    long v = -1;
++    if (!f) return -1;
++    while (fgets(line, sizeof(line), f))
++        if (strncmp(line, "VmPin:", 6) == 0) { sscanf(line + 6, "%ld", &v); break; }
++    fclose(f);
++    return v;
++}
++
++static void mv2_odp_print_stats(void)
++{
++    extern unsigned long dreg_stat_cache_hit, dreg_stat_cache_miss, mv2_odp_dreg_bypass;
++    char host[64] = "";
++    gethostname(host, sizeof(host));
++    fprintf(stderr, "MV2_ODP_STATS host=%s pid=%d mode=%s register_memory_calls=%lu real_registrations=%lu "
++            "implicit_returns=%lu dreg_bypassed=%lu prefetches=%lu prefetch_failures=%lu dreg_cache_hits=%lu "
++            "dreg_cache_misses=%lu vmpin_kb=%ld\n", host, (int) getpid(),
++            mv2_odp_mode == 2 ? "implicit" : mv2_odp_mode == 1 ? "explicit" : "pin",
++            mv2_odp_n_register, mv2_odp_n_real_reg, mv2_odp_n_implicit_ret, mv2_odp_dreg_bypass,
++            mv2_odp_n_prefetch, mv2_odp_n_prefetch_fail,
++            dreg_stat_cache_hit, dreg_stat_cache_miss, mv2_odp_vmpin_kb());
++}
++
++int mv2_odp_get_mode(void)
++{
++    if (mv2_odp_mode < 0) {
++        char *v = getenv("MV2_ODP_MODE");
++        mv2_odp_mode = 0;
++        if (v && strcmp(v, "explicit") == 0) mv2_odp_mode = 1;
++        else if (v && strcmp(v, "implicit") == 0) mv2_odp_mode = 2;
++        else if (v && strcmp(v, "pin") != 0 && v[0])
++            fprintf(stderr, "MV2_ODP_MODE must be pin, explicit or implicit (got '%s'); using pin\n", v);
++        if ((v = getenv("MV2_ODP_PREFETCH")) != NULL) mv2_odp_prefetch = !!atoi(v);
++        if ((v = getenv("MV2_ODP_STATS")) != NULL) mv2_odp_stats = !!atoi(v);
++        if (mv2_odp_stats) atexit(mv2_odp_print_stats);
++    }
++    return mv2_odp_mode;
++}
++
++static uint64_t mv2_odp_access(void)
++{
++    uint64_t a = IBV_EXP_ACCESS_LOCAL_WRITE | IBV_EXP_ACCESS_REMOTE_WRITE |
++                 IBV_EXP_ACCESS_REMOTE_READ;
++    if (g_atomics_support) a |= IBV_EXP_ACCESS_REMOTE_ATOMIC;
++    return a;
++}
++
++/* implicit ODP key of HCA hca_num on protection domain pd (created once) */
++struct ibv_mr *mv2_odp_implicit_mr(struct ibv_pd *pd, int hca_num)
++{
++    if (!mv2_implicit_mr[hca_num]) {
++        struct ibv_exp_reg_mr_in in;
++        memset(&in, 0, sizeof(in));
++        in.pd = pd;
++        in.addr = 0;
++        in.length = IBV_EXP_IMPLICIT_MR_SIZE;
++        in.exp_access = mv2_odp_access() | IBV_EXP_ACCESS_ON_DEMAND;
++        mv2_implicit_mr[hca_num] = ibv_exp_reg_mr(&in);
++        if (!mv2_implicit_mr[hca_num]) {
++            /* retry without remote access: send/recv-only protocols still work */
++            in.exp_access = IBV_EXP_ACCESS_LOCAL_WRITE | IBV_EXP_ACCESS_ON_DEMAND;
++            mv2_implicit_mr[hca_num] = ibv_exp_reg_mr(&in);
++            if (mv2_implicit_mr[hca_num])
++                fprintf(stderr, "MV2_ODP: implicit key on HCA %d created WITHOUT remote access "
++                        "- use MV2_RNDV_PROTOCOL=R3 and MV2_USE_RDMA_FAST_PATH=0\n", hca_num);
++        }
++        if (!mv2_implicit_mr[hca_num]) {
++            ibv_error_abort(IBV_RETURN_ERR, "MV2_ODP_MODE=implicit: implicit ODP registration failed");
++        }
++        ++mv2_odp_n_real_reg;
++    }
++    return mv2_implicit_mr[hca_num];
++}
++
++int mv2_odp_is_implicit_mr(struct ibv_mr *mr)
++{
++    int i;
++    for (i = 0; i < MAX_NUM_HCAS; ++i)
++        if (mr && mr == mv2_implicit_mr[i]) return 1;
++    return 0;
++}
++
++int mv2_odp_prefetch_range(struct ibv_mr *mr, void *buf, size_t len)
++{
++    struct ibv_exp_prefetch_attr p;
++    memset(&p, 0, sizeof(p));
++    p.flags = IBV_EXP_PREFETCH_WRITE_ACCESS;
++    p.addr = buf;
++    p.length = len;
++    p.comp_mask = 0;
++    ++mv2_odp_n_prefetch;
++    if (ibv_exp_prefetch_mr(mr, &p)) { ++mv2_odp_n_prefetch_fail; return -1; }
++    return 0;
++}
++
+ struct ibv_mr * register_memory(void * buf, size_t len, int hca_num)
+ {
+     struct ibv_mr * mr;
++    int mode = mv2_odp_get_mode();
++
++    ++mv2_odp_n_register;
++    if (mode == 2) {                                   /* implicit ODP */
++        ++mv2_odp_n_implicit_ret;
++        return mv2_odp_implicit_mr(mv2_MPIDI_CH3I_RDMA_Process.ptag[hca_num], hca_num);
++    }
++    if (mode == 1) {                                   /* explicit ODP */
++        struct ibv_exp_reg_mr_in in;
++        memset(&in, 0, sizeof(in));
++        in.pd = mv2_MPIDI_CH3I_RDMA_Process.ptag[hca_num];
++        in.addr = buf;
++        in.length = len;
++        in.exp_access = mv2_odp_access() | IBV_EXP_ACCESS_ON_DEMAND;
++        mr = ibv_exp_reg_mr(&in);
++        if (mr) {
++            ++mv2_odp_n_real_reg;
++            if (mv2_odp_prefetch) mv2_odp_prefetch_range(mr, buf, len);
++        }
++        return mr;
++    }
++    ++mv2_odp_n_real_reg;
+ 
+     if (g_atomics_support) {
+         mr = ibv_ops.reg_mr(mv2_MPIDI_CH3I_RDMA_Process.ptag[hca_num], buf, len,
+@@ -48,6 +198,9 @@ int deregister_memory(struct ibv_mr * mr)
+ {
+     int ret;
+ 
++    if (mv2_odp_is_implicit_mr(mr)) {      /* implicit key lives until exit */
++        return 0;
++    }
+     ret = ibv_ops.dereg_mr(mr);
+     DEBUG_PRINT("deregister mr %p, ret %d\n", mr, ret);
+     return ret;
+diff --git a/src/mpid/ch3/channels/mrail/src/gen2/rdma_impl.h b/src/mpid/ch3/channels/mrail/src/gen2/rdma_impl.h
+index 8c80805..d25ff40 100644
+--- a/src/mpid/ch3/channels/mrail/src/gen2/rdma_impl.h
++++ b/src/mpid/ch3/channels/mrail/src/gen2/rdma_impl.h
+@@ -486,6 +486,11 @@ struct process_init_info *alloc_process_init_info(int pg_size, int num_rails);
+ void free_process_init_info(struct process_init_info *, int pg_size);
+ struct ibv_mr * register_memory(void *, size_t len, int hca_num);
+ int deregister_memory(struct ibv_mr * mr);
++/* NHPC ODP patch (ibv_priv.c) */
++int mv2_odp_get_mode(void);                       /* 0 pin, 1 explicit, 2 implicit */
++struct ibv_mr *mv2_odp_implicit_mr(struct ibv_pd *pd, int hca_num);
++int mv2_odp_is_implicit_mr(struct ibv_mr *mr);
++int mv2_odp_prefetch_range(struct ibv_mr *mr, void *buf, size_t len);
+ int MRAILI_Backlog_send(MPIDI_VC_t * vc, int subrail);
+ int rdma_open_hca(struct mv2_MPIDI_CH3I_RDMA_Process_t *proc);
+ int rdma_find_active_port(struct ibv_context *context, struct ibv_device *ib_dev, int *hca_rate, uint8_t *link_type, uint16_t *sm_lid);
+diff --git a/src/mpid/ch3/channels/mrail/src/gen2/vbuf.c b/src/mpid/ch3/channels/mrail/src/gen2/vbuf.c
+index 30463e3..372c918 100644
+--- a/src/mpid/ch3/channels/mrail/src/gen2/vbuf.c
++++ b/src/mpid/ch3/channels/mrail/src/gen2/vbuf.c
+@@ -179,6 +179,7 @@ void deallocate_vbufs(int hca_num)
+         r = rdma_vbuf_pools[i].region_head;
+         while (r) {
+             if (r->mem_handle[hca_num] != NULL
++                    && !mv2_odp_is_implicit_mr(r->mem_handle[hca_num])  /* NHPC ODP patch */
+                     && ibv_ops.dereg_mr(r->mem_handle[hca_num])) {
+                 ibv_error_abort(IBV_RETURN_ERR, "could not deregister MR");
+             }
+@@ -498,7 +499,11 @@ int allocate_vbuf_pool(vbuf_pool_t *rdma_vbuf_pool, int nvbufs)
+ 
+     // for posix_memalign
+     for (i = 0; i < rdma_num_hcas; ++i) {
+-        if (g_atomics_support) {
++        if (mv2_odp_get_mode() == 2) {
++            /* NHPC ODP patch: implicit ODP - pre-allocated vbufs are covered by
++             * the whole-address-space key and are NOT pinned (paper Sec. IV-C) */
++            region->mem_handle[i] = mv2_odp_implicit_mr(ptag_save[i], i);
++        } else if (g_atomics_support) {
+             region->mem_handle[i] = ibv_ops.reg_mr(ptag_save[i], vbuf_buffer,
+                     nvbufs * buf_size, IBV_ACCESS_LOCAL_WRITE | IBV_ACCESS_REMOTE_WRITE |
+                     IBV_ACCESS_REMOTE_ATOMIC );

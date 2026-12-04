@@ -58,17 +58,25 @@ done
 echo "patches applied: $n"
 git diff --stat pristine | tail -1
 
-# 3. configure once (InfiniBand gen2 channel; hydra launcher using PBS TM)
+# 3. configure (InfiniBand gen2 channel; hydra launcher using PBS TM so that
+#    remote processes are started through PBS, never through ssh).
+#    PBS Pro's libpbs needs -lcrypto -lpthread at link time, otherwise hydra's
+#    tm_init test fails and the PBS launcher is silently left out.
+#    If the configure options change, the build directory is rebuilt from scratch.
+CONF_ARGS="--prefix=$WORK/install --with-device=ch3:mrail --with-rdma=gen2 --with-pm=hydra --with-pbs=/opt/pbs --disable-mcast --enable-fortran=all"
+CONF_ENV="CFLAGS=-O2 -g|LIBS=-lcrypto -lpthread"
+STAMP="$CONF_ARGS|$CONF_ENV"
 cd "$WORK/build"
-if [ ! -f Makefile ]; then
-    "$WORK/src/$VER/configure" \
-        --prefix="$WORK/install" \
-        --with-device=ch3:mrail --with-rdma=gen2 \
-        --with-pm=hydra --with-pbs=/opt/pbs \
-        --disable-mcast --enable-fortran=all \
-        CFLAGS="-O2 -g" > "$WORK/logs/configure.log" 2>&1 \
+if [ ! -f Makefile ] || [ "$(cat .nhpc_configure_stamp 2>/dev/null)" != "$STAMP" ]; then
+    case "$WORK/build" in /home/student4/BT2024105/*/build) ;; *) echo "refusing to clean $WORK/build"; exit 1 ;; esac
+    find "$WORK/build" -mindepth 1 -delete
+    # shellcheck disable=SC2086
+    "$WORK/src/$VER/configure" $CONF_ARGS CFLAGS="-O2 -g" LIBS="-lcrypto -lpthread" \
+        > "$WORK/logs/configure.log" 2>&1 \
         || { echo "ERROR: configure failed - see $WORK/logs/configure.log"; tail -30 "$WORK/logs/configure.log"; exit 1; }
+    echo "$STAMP" > .nhpc_configure_stamp
     echo "configure OK"
+    grep -E "checking for tm_init in -lpbs|checking bootstrap server" "$WORK/logs/configure.log" | head -3
 fi
 
 # 4. build + install (low priority: login node is shared)
