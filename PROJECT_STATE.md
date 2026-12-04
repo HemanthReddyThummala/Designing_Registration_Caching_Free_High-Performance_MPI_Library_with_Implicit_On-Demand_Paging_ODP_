@@ -8,6 +8,13 @@ Reproduce and evaluate, as faithfully as our cluster allows, the HiPC 2017 paper
 
 **Scope honesty:** a standalone **verbs-level** study plus a **custom two-process messaging prototype** implementing the paper's four point-to-point schemes. Not the authors' modified MVAPICH2, not a complete MPI library. Application results (paper Fig. 12) are out of scope (D-008).
 
+## MPI-level implementation (D-027, since 2026-12-05) — CURRENT FOCUS
+- **MVAPICH2 2.3.7 + our patch** (`mpi/patches/0001-odp-registration-modes.patch`, built by `mpi/build_mvapich2.sh` into `/home/student4/BT2024105/mpi_work/install`, hydra with PBS-TM launcher).
+- Schemes as MVAPICH2 runtime settings: Pin-down (`MV2_ODP_MODE=pin`, RPUT), Explicit-ODP (`explicit`, RPUT), Implicit-ODP-Basic (`implicit`, R3), Implicit-ODP-Optimal (`implicit`, RPUT, `MV2_ODP_ZSR=1`); common `MV2_USE_RDMA_FAST_PATH=0 MV2_USE_SRQ=0 MV2_USE_ZCOPY_BCAST=0 MV2_USE_ZCOPY_REDUCE=0`.
+- Status: Pin-down, Explicit-ODP, Basic — **MPI data check PASS, OSU latency/bandwidth run** (smoke job 35250). Optimal (ZSR) — duplicate-FIN bug fixed in `5e474fc`; re-test pending.
+- Hardware constraints found (D-028): implicit key has no remote access (matches paper Table I); no ODP on SRQ receives; zero-copy collectives need RDMA.
+- Next: Optimal smoke test → full OSU comparison (Fig. 11, repetitions) → application benchmarks (NPB) if feasible → final report + slides.
+
 ## Chosen implementation strategy (D-005)
 1. `src/verbs_pingpong.c` — verbs-level experiments (paper Figs. 4–6), registration cost, capability probe.
 2. `src/proto_bench.c` — Pin-down, Explicit-ODP, Implicit-ODP-Basic, Implicit-ODP-Optimal as a 2-process messaging layer; OSU-style latency/bandwidth (Fig. 11); pinned-memory accounting (Fig. 13).

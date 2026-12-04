@@ -201,6 +201,23 @@ Each decision: what, why, alternatives, why rejected. Never delete old entries �
 - **Reporting rule:** "Optimal without per-message prefetch" is **our diagnostic modification**, never presented as the paper's design. The paper's Fig. 11 result stays "not reproduced with the paper's design on our system"; the follow-up explains why.
 - **Alternatives considered:** disabling NUMA balancing / THP to test the hypothesis (rejected: system change, forbidden); running experiment (c) (deferred by the student).
 
+## D-027 (2026-12-05): MPI-level implementation inside MVAPICH2 2.3.7 (supersedes the "no MPI library" scope of D-005/D-008)
+- **Decision:** implement the paper's designs inside the real MPI library the authors used: MVAPICH2 2.3.7 (BSD licence, OFA-IB-CH3 "mrail/gen2" channel), built from the official tarball in user space (`/home/student4/BT2024105/mpi_work`) by `mpi/build_mvapich2.sh`; our changes are kept as one patch, `mpi/patches/0001-odp-registration-modes.patch` (the 21 MB source tree is not committed).
+- **Why MVAPICH2:** it is the paper's base; its gen2 channel already has the registration cache (`dreg.c`), pre-registered vbuf pools, the eager protocol, RPUT (RDMA-write rendezvous = Pin-down) and R3 (packetized send/recv rendezvous = the paper's Basic). Only registration, cache bypass and the Optimal protocol had to be added. Builds with gcc 4.8.5 + MLNX_OFED 4.3 headers.
+- **Alternatives rejected:** Open MPI + UCX (UCX refuses implicit ODP on FW < 12.21; different protocol stack), MPICH ch3:nemesis (no IB rendezvous code to modify), staying with the standalone prototype (cannot run MPI benchmarks/applications).
+- **Launching:** hydra `mpiexec -launcher pbs` = PBS TM (`tm_spawn`), the same mechanism pbsdsh uses; configure needs `LIBS="-lcrypto -lpthread"` because PBS Pro's `libpbs` depends on them (otherwise hydra silently drops the PBS launcher and could only use ssh).
+- **Runtime switches added by the patch:**
+  - `MV2_ODP_MODE=pin|explicit|implicit` — pin = original; explicit = user buffers registered with explicit ODP (+ prefetch, `MV2_ODP_PREFETCH`) through the cache, vbufs pinned; implicit = one implicit-ODP key per HCA (whole address space) used by `register_memory()`, the vbuf pools and `dreg_register()` (registration cache bypassed entirely).
+  - `MV2_ODP_ZSR=1` (with implicit + `MV2_RNDV_PROTOCOL=RPUT`) = Implicit-ODP-Optimal: one extra RC QP per non-SMP peer created in `MPI_Init` (QPN/LID exchanged through PMI), receiver posts the user buffer on it + prefetch before the CTS, sender prefetches and does one IB SEND from the user buffer; the normal MVAPICH2 FIN is sent after the send completion, exactly once, from the rput push (fixed after a duplicate-FIN bug).
+  - `MV2_ODP_STATS=1` = per-process counters at exit (registrations, implicit returns, dreg bypasses/hits, prefetches, peak pinned bytes, peak VmPin, ZSR counts).
+- **Scheme definitions used for experiments:** Pin-down = `pin`+RPUT; Explicit-ODP = `explicit`+RPUT; Implicit-ODP-Basic = `implicit`+R3; Implicit-ODP-Optimal = `implicit`+RPUT+ZSR. Common: `MV2_USE_RDMA_FAST_PATH=0` (eager via send/recv in every scheme, like the paper), `MV2_USE_SRQ=0`, `MV2_USE_ZCOPY_BCAST=0`, `MV2_USE_ZCOPY_REDUCE=0`.
+
+## D-028 (2026-12-05): Hardware constraints discovered at MPI level (verified on compute00/01)
+- **Implicit key cannot carry remote access** on Connect-IB FW 10.10/MLNX_OFED 4.3: registration with REMOTE_READ/WRITE fails, local-only succeeds → no RDMA through the implicit key. This matches the paper's Table I ("Implicit-ODP: no RDMA read/write"). Consequence: RDMA fast path, RPUT/RGET data transfer and zero-copy collectives cannot use the implicit key; Basic uses R3 and Optimal uses ZSR (send/recv), exactly as in the paper.
+- **No ODP for SRQ receives** (`rc_odp_caps = 0xf`, no `SRQ_RECV`): MVAPICH2's default shared receive queue made the first eager receive fail ("remote invalid request"). Consequence: `MV2_USE_SRQ=0` for all schemes.
+- **Zero-copy shared-memory collectives use RDMA writes** → disabled (`MV2_USE_ZCOPY_BCAST/REDUCE=0`) in all schemes; the patch aborts with a clear message if they are left on in implicit mode.
+- **Login node kills a user's processes when the SSH session ends** → long builds run inside a held-open SSH session (not nohup/setsid).
+
 ## Known differences from the paper (so far)
 | Aspect | Paper | Ours | Effect |
 |---|---|---|---|
@@ -208,7 +225,7 @@ Each decision: what, why, alternatives, why rejected. Never delete old entries �
 | Link speed | 100 Gb/s EDR (~11.8 GB/s measured in paper) | 4X × 10 Gb/s per lane (40 Gb/s signalling); **measured peak 3 966 MB/s** (job 34026). ~~"SDR, ~1 GB/s"~~ was a misreading of `active_speed` (per lane) — corrected 2026-12-01 | ~3× lower bandwidth; absolute numbers not comparable |
 | OFED | MLNX_OFED 3.4-2.0.0 | MLNX_OFED 4.3-1.0.1.0 🟡 | API (experimental verbs) should be similar; to verify |
 | Nodes / cores | 16 × 28 = 448 | 8 × 20 = 160 🟡 | 256-process runs impossible; 128 possible at most |
-| MPI | authors' modified MVAPICH2 (unreleased) | own 2-process messaging layer implementing the 4 schemes (D-005) | protocol-level results only; no applications |
+| MPI | authors' modified MVAPICH2 (unreleased) | own 2-process messaging layer (D-005) **and, since 2026-12-05, our own patch of MVAPICH2 2.3.7 implementing the four schemes (D-027)** | MVAPICH2 version differs (paper: 2017 MVAPICH2, ours 2.3.7); our Optimal is a reconstruction from the paper's description |
 | Implicit ODP | true implicit MR | implicit if it works, else "arena" emulation (D-006) | arena results = emulated implicit ODP |
 | Process count | 128 / 256 | 2 (one per node) | point-to-point only |
 

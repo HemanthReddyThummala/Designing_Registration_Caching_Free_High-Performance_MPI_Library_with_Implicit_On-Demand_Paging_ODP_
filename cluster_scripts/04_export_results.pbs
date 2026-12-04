@@ -1,5 +1,10 @@
 #!/bin/sh
 #==============================================================================
+# OBSOLETE - DO NOT RUN. Kept only as history (DECISIONS D-019/D-021).
+# It reads the job account's home (/home/student3), which the project rules
+# forbid. Since D-022 all jobs write results to
+# /home/student4/.pbs_route/output/odp_results/ instead, so no export is needed.
+#==============================================================================
 # 04_export_results.pbs - export one finished results folder through the PBS
 #                         job output file (READ-ONLY, ~1 minute, 1 core)
 #

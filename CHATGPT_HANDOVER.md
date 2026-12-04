@@ -33,6 +33,11 @@ _Last updated: 2026-12-01 (after jobs 34026, 34027 and follow-ups 34029/34030). 
 - `build.sh [OUTDIR]`; `cluster_scripts/lib_pair.sh` (POSIX; repo resolution, results area D-022, node B by PBS_NODEFILE index, pbsdsh launch/shared-storage test, `run_pair`); jobs `02_verbs_experiments.pbs` (done), `03_mpi_level_experiments.pbs` (next), `01_odp_audit.pbs` (superseded).
 - `analysis/collect.py` (py2/3, raw → CSV), `analysis/plot.py` (figures; paper values only where stated in the text).
 
+## 5b. MPI-level implementation (2026-12-05, D-027/D-028)
+- MVAPICH2 2.3.7 patched (`mpi/patches/0001-odp-registration-modes.patch`), built in user space by `mpi/build_mvapich2.sh` (run on the login node inside a held-open SSH session; ~15 min full, ~2 min incremental) into `/home/student4/BT2024105/mpi_work/install`; `mpiexec -launcher pbs`.
+- Switches: `MV2_ODP_MODE=pin|explicit|implicit`, `MV2_ODP_ZSR=1` (Optimal), `MV2_ODP_PREFETCH`, `MV2_ODP_ZSR_PREFETCH`, `MV2_ODP_STATS=1`. Required in implicit modes: `MV2_USE_SRQ=0`, `MV2_USE_RDMA_FAST_PATH=0`, `MV2_USE_ZCOPY_BCAST=0`, `MV2_USE_ZCOPY_REDUCE=0` (we set them for all schemes).
+- Tests: `mpi/tests/mpi_odp_check.c`, job `cluster_scripts/07_mpi_odp_smoke.pbs`. Smoke jobs 35248/35249/35250: pin, explicit, basic PASS; Optimal fixed in `5e474fc` (re-test pending).
+
 ## 6. Experiments completed and actual results
 - **Job 33090** (2026-11-28): all steps ran; only its log was read (per-run files in `/home/student3`, not accessed; superseded).
 - **Job 34026** (2026-12-01, commit 686c9e3, compute00+01) — analysed, see `reports/JOB_34026_VERBS_RESULTS.md`:
