@@ -52,10 +52,10 @@ index fdbe416..a8dab33 100644
      lock_dreg();
  #endif /* !defined(DISABLE_PTMALLOC) */
 diff --git a/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c b/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
-index 3a18426..ee421c7 100644
+index 3a18426..ebbe5ed 100644
 --- a/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
 +++ b/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
-@@ -27,9 +27,348 @@ do {                                                          \
+@@ -27,9 +27,364 @@ do {                                                          \
  
  extern int g_atomics_support;
  
@@ -104,6 +104,19 @@ index 3a18426..ee421c7 100644
 +    return v;
 +}
 +
++/* pinned-memory evidence (paper Fig. 13): bytes registered with classic pinning
++ * (our accounting) and the kernel's VmPin, both as PEAK values during the run
++ * (at exit MVAPICH2 has already deregistered everything). */
++static long mv2_odp_pinned_now = 0, mv2_odp_pinned_peak = 0, mv2_odp_vmpin_peak = 0;
++void mv2_odp_account_pinned(long delta_bytes)
++{
++    long v;
++    mv2_odp_pinned_now += delta_bytes;
++    if (mv2_odp_pinned_now > mv2_odp_pinned_peak) mv2_odp_pinned_peak = mv2_odp_pinned_now;
++    v = mv2_odp_vmpin_kb();
++    if (v > mv2_odp_vmpin_peak) mv2_odp_vmpin_peak = v;
++}
++
 +static void mv2_odp_print_stats(void)
 +{
 +    extern unsigned long dreg_stat_cache_hit, dreg_stat_cache_miss, mv2_odp_dreg_bypass;
@@ -111,12 +124,14 @@ index 3a18426..ee421c7 100644
 +    gethostname(host, sizeof(host));
 +    fprintf(stderr, "MV2_ODP_STATS host=%s pid=%d mode=%s register_memory_calls=%lu real_registrations=%lu "
 +            "implicit_returns=%lu dreg_bypassed=%lu prefetches=%lu prefetch_failures=%lu dreg_cache_hits=%lu "
-+            "dreg_cache_misses=%lu vmpin_kb=%ld zsr=%d zsr_sends=%lu zsr_recvs_posted=%lu zsr_recvs_done=%lu\n",
++            "dreg_cache_misses=%lu pinned_bytes_peak=%ld vmpin_kb_peak=%ld vmpin_kb_exit=%ld "
++            "zsr=%d zsr_sends=%lu zsr_recvs_posted=%lu zsr_recvs_done=%lu\n",
 +            host, (int) getpid(),
 +            mv2_odp_mode == 2 ? "implicit" : mv2_odp_mode == 1 ? "explicit" : "pin",
 +            mv2_odp_n_register, mv2_odp_n_real_reg, mv2_odp_n_implicit_ret, mv2_odp_dreg_bypass,
 +            mv2_odp_n_prefetch, mv2_odp_n_prefetch_fail,
-+            dreg_stat_cache_hit, dreg_stat_cache_miss, mv2_odp_vmpin_kb(),
++            dreg_stat_cache_hit, dreg_stat_cache_miss,
++            mv2_odp_pinned_peak, mv2_odp_vmpin_peak, mv2_odp_vmpin_kb(),
 +            mv2_zsr_enabled, mv2_zsr_n_send, mv2_zsr_n_recv_posted, mv2_zsr_n_recv_done);
 +}
 +
@@ -235,6 +250,7 @@ index 3a18426..ee421c7 100644
 +    char key[64], val[64];
 +    int r, port;
 +
++    mv2_odp_account_pinned(0);   /* VmPin sample at the end of MPI_Init (all modes) */
 +    if (!v || !atoi(v)) return 0;
 +    if (mv2_odp_get_mode() != 2) {
 +        fprintf(stderr, "MV2_ODP_ZSR=1 requires MV2_ODP_MODE=implicit - ZSR disabled\n");
@@ -404,13 +420,22 @@ index 3a18426..ee421c7 100644
  
      if (g_atomics_support) {
          mr = ibv_ops.reg_mr(mv2_MPIDI_CH3I_RDMA_Process.ptag[hca_num], buf, len,
-@@ -48,6 +387,9 @@ int deregister_memory(struct ibv_mr * mr)
+@@ -40,6 +395,7 @@ struct ibv_mr * register_memory(void * buf, size_t len, int hca_num)
+             IBV_ACCESS_LOCAL_WRITE | IBV_ACCESS_REMOTE_WRITE |
+             IBV_ACCESS_REMOTE_READ);
+     }
++    if (mr) mv2_odp_account_pinned((long) len);   /* NHPC: pinned user buffer */
+     DEBUG_PRINT("register return mr %p, buf %p, len %d\n", mr, buf, len);
+     return mr;
+ }
+@@ -48,6 +404,10 @@ int deregister_memory(struct ibv_mr * mr)
  {
      int ret;
  
 +    if (mv2_odp_is_implicit_mr(mr)) {      /* implicit key lives until exit */
 +        return 0;
 +    }
++    if (mv2_odp_mode == 0 && mr) mv2_odp_account_pinned(-(long) mr->length);
      ret = ibv_ops.dereg_mr(mr);
      DEBUG_PRINT("deregister mr %p, ret %d\n", mr, ret);
      return ret;
@@ -435,10 +460,10 @@ index f40e74b..d66904c 100644
      if (sreq->mrail.rndv_buf_sz > 0) {
          MPIU_Assert(sreq->mrail.d_entry != NULL);
 diff --git a/src/mpid/ch3/channels/mrail/src/gen2/rdma_impl.h b/src/mpid/ch3/channels/mrail/src/gen2/rdma_impl.h
-index 8c80805..064f6ec 100644
+index 8c80805..8420a16 100644
 --- a/src/mpid/ch3/channels/mrail/src/gen2/rdma_impl.h
 +++ b/src/mpid/ch3/channels/mrail/src/gen2/rdma_impl.h
-@@ -486,6 +486,17 @@ struct process_init_info *alloc_process_init_info(int pg_size, int num_rails);
+@@ -486,6 +486,18 @@ struct process_init_info *alloc_process_init_info(int pg_size, int num_rails);
  void free_process_init_info(struct process_init_info *, int pg_size);
  struct ibv_mr * register_memory(void *, size_t len, int hca_num);
  int deregister_memory(struct ibv_mr * mr);
@@ -447,6 +472,7 @@ index 8c80805..064f6ec 100644
 +struct ibv_mr *mv2_odp_implicit_mr(struct ibv_pd *pd, int hca_num);
 +int mv2_odp_is_implicit_mr(struct ibv_mr *mr);
 +int mv2_odp_prefetch_range(struct ibv_mr *mr, void *buf, size_t len);
++void mv2_odp_account_pinned(long delta_bytes);
 +/* NHPC ZSR = Implicit-ODP-Optimal zero-copy send/recv rendezvous (ibv_priv.c) */
 +extern int mv2_zsr_enabled;
 +int mv2_zsr_init(int pg_rank, int pg_size, char *kvs_name, const int *is_smp_peer);
@@ -457,7 +483,7 @@ index 8c80805..064f6ec 100644
  int rdma_open_hca(struct mv2_MPIDI_CH3I_RDMA_Process_t *proc);
  int rdma_find_active_port(struct ibv_context *context, struct ibv_device *ib_dev, int *hca_rate, uint8_t *link_type, uint16_t *sm_lid);
 diff --git a/src/mpid/ch3/channels/mrail/src/gen2/vbuf.c b/src/mpid/ch3/channels/mrail/src/gen2/vbuf.c
-index 30463e3..372c918 100644
+index 30463e3..7a0bf5b 100644
 --- a/src/mpid/ch3/channels/mrail/src/gen2/vbuf.c
 +++ b/src/mpid/ch3/channels/mrail/src/gen2/vbuf.c
 @@ -179,6 +179,7 @@ void deallocate_vbufs(int hca_num)
@@ -481,6 +507,18 @@ index 30463e3..372c918 100644
              region->mem_handle[i] = ibv_ops.reg_mr(ptag_save[i], vbuf_buffer,
                      nvbufs * buf_size, IBV_ACCESS_LOCAL_WRITE | IBV_ACCESS_REMOTE_WRITE |
                      IBV_ACCESS_REMOTE_ATOMIC );
+@@ -508,7 +513,10 @@ int allocate_vbuf_pool(vbuf_pool_t *rdma_vbuf_pool, int nvbufs)
+         }
+         if (!region->mem_handle[i]) {
+             fprintf(stderr, "[%s %d] Cannot register vbuf region\n", __FILE__, __LINE__);
+-            return -1;	
++            return -1;
++        }
++        if (mv2_odp_get_mode() != 2) {        /* NHPC: pinned vbuf region */
++            mv2_odp_account_pinned((long) nvbufs * buf_size);
+         }
+     }
+ 
 diff --git a/src/mpid/ch3/channels/mrail/src/rdma/ch3_init.c b/src/mpid/ch3/channels/mrail/src/rdma/ch3_init.c
 index 1deed29..7de879e 100644
 --- a/src/mpid/ch3/channels/mrail/src/rdma/ch3_init.c

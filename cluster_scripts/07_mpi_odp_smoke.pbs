@@ -11,7 +11,8 @@
 #   optimal   MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=RPUT MV2_ODP_ZSR=1
 #                                                           (Implicit-ODP-Optimal: zero-copy send/recv
 #                                                            rendezvous on a 2nd QP + prefetch)
-# all with MV2_USE_RDMA_FAST_PATH=0 (eager via send/recv in every scheme, as in the paper)
+# all with MV2_USE_RDMA_FAST_PATH=0 (eager via send/recv in every scheme, as in the paper),
+# MV2_USE_SRQ=0 (Connect-IB has no ODP support for SRQ receives: rc_odp_caps lacks SRQ_RECV)
 # and MV2_ODP_STATS=1 (per-process registration/pinning counters at exit).
 #   1. mpi_odp_check   : data correctness 1 B - 4 MB (fresh buffers, windows, unexpected msgs)
 #   2. osu_latency     : quick (-i 100 -x 10)
@@ -72,7 +73,7 @@ run() {   # run <tag> <env...> -- <program and args>
     grep -h "^MV2_ODP_STATS" "$OUT/$_tag.txt" | sed 's/^/   /'
 }
 
-COMMON="MV2_USE_RDMA_FAST_PATH=0 MV2_ODP_STATS=1 MV2_SHOW_ENV_INFO=0"
+COMMON="MV2_USE_RDMA_FAST_PATH=0 MV2_USE_SRQ=0 MV2_ODP_STATS=1 MV2_SHOW_ENV_INFO=0 MV2_ENABLE_AFFINITY=0 MV2_SUPPRESS_JOB_STARTUP_PERFORMANCE_WARNING=1 MV2_USE_RDMA_CM=0"
 for scheme in pin explicit basic optimal; do
     case $scheme in
         pin)      ENV="MV2_ODP_MODE=pin MV2_RNDV_PROTOCOL=RPUT" ;;
