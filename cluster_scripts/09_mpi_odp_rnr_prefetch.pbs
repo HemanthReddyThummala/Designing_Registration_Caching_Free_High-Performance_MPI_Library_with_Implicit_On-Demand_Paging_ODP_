@@ -1,0 +1,95 @@
+#!/bin/bash
+#==============================================================================
+# 09_mpi_odp_rnr_prefetch.pbs - diagnose the large-message gap of the implicit
+#     schemes at MPI level: RNR NAK timer and prefetch policy (2 nodes x 1 rank,
+#     ~12 min). Every run prints MV2_ODP_STATS incl. node-wide ODP counters
+#     (page faults, invalidations, prefetched pages) and HCA hw_counters deltas.
+#
+# Variants (COMMON settings of job 07/08; RNR timer code: 12 = MVAPICH2 default
+# = 0.64 ms, 1 = 0.01 ms; the paper's Fig. 6 "Tuned" uses a small timer):
+#   pin_rnr12 / pin_rnr1            Pin-down
+#   basic_rnr12 / basic_rnr1        Implicit-ODP-Basic
+#   optimal_rnr12 / optimal_rnr1    Implicit-ODP-Optimal, paper prefetch (blocking, recv before CTS + send on CTS)
+#   optimal_pf0_rnr1                no prefetch                       (our ablation)
+#   optimal_pf2_rnr1                sender prefetch at RTS time       (our variant)
+#   optimal_pf3_rnr1                paper points, asynchronous thread (our variant)
+# Per variant: mpi_odp_check, osu_latency x2, osu_bw x2, mpi_first_iter.
+#
+# Submit from the repository root:  qsub cluster_scripts/09_mpi_odp_rnr_prefetch.pbs
+# Results: /home/student4/.pbs_route/output/odp_results/mpirnr_<JOBID>/ (D-022)
+#==============================================================================
+#PBS -N odp_mpirnr
+#PBS -q workq
+#PBS -l nodes=2:ppn=20
+#PBS -l walltime=00:40:00
+#PBS -j oe
+
+set -u
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+MPI=/home/student4/BT2024105/mpi_work/install
+REPO_ROOT=""
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    if [ -n "$cand" ] && [ -f "$cand/cluster_scripts/lib_pair.sh" ] && [ -d "$cand/mpi" ]; then
+        REPO_ROOT=$(cd "$cand" && pwd -P); break
+    fi
+done
+[ -n "$REPO_ROOT" ] || { echo "ERROR: repository not found"; exit 1; }
+cd "$REPO_ROOT" || exit 1
+echo "===== job start $(date) on $(hostname); id=$(id -un); repo=$REPO_ROOT"
+. "$REPO_ROOT/cluster_scripts/lib_pair.sh" || exit 1
+results_init mpirnr || exit 1
+start_job_log
+echo "nodes: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ')"
+
+[ -x "$MPI/bin/mpiexec" ] || { echo "STOPPING: $MPI/bin/mpiexec not found (build not finished?)"; exit 1; }
+export PATH="$MPI/bin:$PATH"
+export LD_LIBRARY_PATH="$MPI/lib:${LD_LIBRARY_PATH:-}"
+echo "===== MPI: $(mpichversion 2>/dev/null | head -1)"
+mpiexec -info 2>&1 | grep -i -E "Launchers available|Resource management" | tee "$OUT/hydra_info.txt"
+if ! grep -q -w pbs "$OUT/hydra_info.txt"; then
+    echo "STOPPING: hydra was built without the PBS launcher - would need ssh."; exit 1
+fi
+
+mkdir -p "$OUT/bin"
+mpicc -O2 -std=gnu99 -o "$OUT/bin/mpi_odp_check" mpi/tests/mpi_odp_check.c || { echo "STOPPING: compile failed"; exit 1; }
+mpicc -O2 -std=gnu99 -o "$OUT/bin/mpi_first_iter" mpi/tests/mpi_first_iter.c || { echo "STOPPING: compile failed"; exit 1; }
+OSU="$MPI/libexec/osu-micro-benchmarks/mpi/pt2pt"
+ls "$OSU/osu_latency" "$OSU/osu_bw" || { echo "STOPPING: OSU benchmarks not installed"; exit 1; }
+
+run() {   # run <tag> <env...> -- <program and args>
+    _tag=$1; shift
+    _envs=""
+    while [ "$1" != "--" ]; do _envs="$_envs -genv ${1%%=*} ${1#*=}"; shift; done
+    shift
+    echo "[$(date +%T)] $_tag : $_envs $*"
+    # shellcheck disable=SC2086
+    timeout 300 mpiexec -launcher pbs -n 2 -ppn 1 $_envs "$@" > "$OUT/$_tag.txt" 2>&1
+    echo "   exit=$?  $(grep -h -E '^(MPI_ODP_CHECK errors|MPI_FIRST_ITER)' "$OUT/$_tag.txt")"
+    grep -h "^MV2_ODP_STATS" "$OUT/$_tag.txt" | sed 's/^/   /'
+}
+
+COMMON="MV2_USE_RDMA_FAST_PATH=0 MV2_USE_SRQ=0 MV2_ODP_STATS=1 MV2_SHOW_ENV_INFO=0 MV2_ENABLE_AFFINITY=0 MV2_SUPPRESS_JOB_STARTUP_PERFORMANCE_WARNING=1 MV2_USE_RDMA_CM=0 MV2_USE_ZCOPY_BCAST=0 MV2_USE_ZCOPY_REDUCE=0"
+for scheme in pin_rnr12 pin_rnr1 basic_rnr12 basic_rnr1 optimal_rnr12 optimal_rnr1               optimal_pf0_rnr1 optimal_pf2_rnr1 optimal_pf3_rnr1; do
+    case $scheme in
+        pin_*)          ENV="MV2_ODP_MODE=pin MV2_RNDV_PROTOCOL=RPUT" ;;
+        basic_*)        ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=R3" ;;
+        optimal_pf0_*)  ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=RPUT MV2_ODP_ZSR=1 MV2_ODP_ZSR_PREFETCH=0" ;;
+        optimal_pf2_*)  ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=RPUT MV2_ODP_ZSR=1 MV2_ODP_ZSR_PREFETCH=2" ;;
+        optimal_pf3_*)  ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=RPUT MV2_ODP_ZSR=1 MV2_ODP_ZSR_PREFETCH=3" ;;
+        optimal_*)      ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=RPUT MV2_ODP_ZSR=1 MV2_ODP_ZSR_PREFETCH=1" ;;
+    esac
+    ENV="$ENV MV2_DEFAULT_MIN_RNR_TIMER=${scheme##*_rnr}"
+    # shellcheck disable=SC2086
+    run "check_$scheme" $COMMON $ENV -- "$OUT/bin/mpi_odp_check"
+    for rep in 1 2; do
+        # shellcheck disable=SC2086
+        run "latency_${scheme}_r$rep" $COMMON $ENV -- "$OSU/osu_latency" -m 1:4194304 -i 1000 -x 200
+        # shellcheck disable=SC2086
+        run "bw_${scheme}_r$rep"      $COMMON $ENV -- "$OSU/osu_bw" -m 1:4194304 -i 100 -x 10
+    done
+    # shellcheck disable=SC2086
+    run "firstiter_$scheme" $COMMON $ENV -- "$OUT/bin/mpi_first_iter"
+done
+
+echo "===== DONE $(date) ====="
+echo "Results folder: $OUT"

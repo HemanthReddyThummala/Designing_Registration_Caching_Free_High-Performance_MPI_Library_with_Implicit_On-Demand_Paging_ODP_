@@ -1,0 +1,87 @@
+#!/bin/bash
+#==============================================================================
+# 10_npb_smoke.pbs - correctness of the NAS Parallel Benchmarks (NPB 3.4.2 MPI)
+#                    with the four registration schemes (4 nodes x 16 ranks = 64,
+#                    class A, ~5-10 min). Paper Sec. V-C / Fig. 12-13.
+#
+# Every benchmark prints "Verification = SUCCESSFUL" when its result is right;
+# the job prints one NPB line per run (time, verification) and the summed
+# per-process MV2_ODP_STATS (pinned bytes, registrations) per run.
+# Schemes and COMMON settings as job 08 (D-027/D-029); MVAPICH2's default CPU
+# binding is kept (MV2_ENABLE_AFFINITY=1) because these are multi-rank runs.
+#
+# Needs: mpi/build_npb.sh done (CLASSES "A B C").
+# Submit from the repository root:  qsub cluster_scripts/10_npb_smoke.pbs
+# Results: /home/student4/.pbs_route/output/odp_results/npbsmoke_<JOBID>/ (D-022)
+#==============================================================================
+#PBS -N odp_npbsmoke
+#PBS -q workq
+#PBS -l nodes=4:ppn=20
+#PBS -l walltime=00:40:00
+#PBS -j oe
+
+set -u
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+MPI=/home/student4/BT2024105/mpi_work/install
+REPO_ROOT=""
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    if [ -n "$cand" ] && [ -f "$cand/cluster_scripts/lib_pair.sh" ] && [ -d "$cand/mpi" ]; then
+        REPO_ROOT=$(cd "$cand" && pwd -P); break
+    fi
+done
+[ -n "$REPO_ROOT" ] || { echo "ERROR: repository not found"; exit 1; }
+cd "$REPO_ROOT" || exit 1
+echo "===== job start $(date) on $(hostname); id=$(id -un); repo=$REPO_ROOT"
+. "$REPO_ROOT/cluster_scripts/lib_pair.sh" || exit 1
+results_init npbsmoke || exit 1
+start_job_log
+echo "nodes: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ')"
+
+[ -x "$MPI/bin/mpiexec" ] || { echo "STOPPING: $MPI/bin/mpiexec not found (build not finished?)"; exit 1; }
+export PATH="$MPI/bin:$PATH"
+export LD_LIBRARY_PATH="$MPI/lib:${LD_LIBRARY_PATH:-}"
+echo "===== MPI: $(mpichversion 2>/dev/null | head -1)"
+mpiexec -info 2>&1 | grep -i -E "Launchers available|Resource management" | tee "$OUT/hydra_info.txt"
+if ! grep -q -w pbs "$OUT/hydra_info.txt"; then
+    echo "STOPPING: hydra was built without the PBS launcher - would need ssh."; exit 1
+fi
+
+NPB=/home/student4/BT2024105/mpi_work/npb/NPB3.4.2/NPB3.4-MPI/bin
+[ -d "$NPB" ] || { echo "STOPPING: NPB binaries not found in $NPB"; exit 1; }
+NP=${NP:-64}; PPN=${PPN:-16}; CLASS=${CLASS:-A}
+BMS=${BMS:-"cg ep ft is mg lu sp bt"}
+
+run() {   # run <tag> <env...> -- <program and args>
+    _tag=$1; shift
+    _envs=""
+    while [ "$1" != "--" ]; do _envs="$_envs -genv ${1%%=*} ${1#*=}"; shift; done
+    shift
+    echo "[$(date +%T)] $_tag : $*"
+    # shellcheck disable=SC2086
+    timeout 900 mpiexec -launcher pbs -n "$NP" -ppn "$PPN" $_envs "$@" > "$OUT/$_tag.txt" 2>&1
+    _rc=$?
+    printf '   exit=%s time=%s verification=%s
+' "$_rc"         "$(grep -h 'Time in seconds' "$OUT/$_tag.txt" | awk '{print $NF}')"         "$(grep -h 'Verification' "$OUT/$_tag.txt" | awk '{print $NF}')"
+    grep -h "^MV2_ODP_STATS" "$OUT/$_tag.txt" | awk '{for(i=2;i<=NF;i++){split($i,a,"="); if(a[1]=="pinned_bytes_peak")p+=a[2]; if(a[1]=="real_registrations")r+=a[2]; if(a[1]=="vmpin_kb_peak")v+=a[2]; if(a[1]=="zsr_sends")z+=a[2]}; n++}
+        END{printf "   procs=%d sum_pinned_MB=%.1f sum_vmpin_MB=%.1f sum_registrations=%d sum_zsr_sends=%d
+", n, p/1048576, v/1024, r, z}'
+}
+
+COMMON="MV2_USE_RDMA_FAST_PATH=0 MV2_USE_SRQ=0 MV2_ODP_STATS=1 MV2_SHOW_ENV_INFO=0 MV2_SUPPRESS_JOB_STARTUP_PERFORMANCE_WARNING=1 MV2_USE_RDMA_CM=0 MV2_USE_ZCOPY_BCAST=0 MV2_USE_ZCOPY_REDUCE=0"
+for scheme in pin explicit basic optimal; do
+    case $scheme in
+        pin)      ENV="MV2_ODP_MODE=pin MV2_RNDV_PROTOCOL=RPUT" ;;
+        explicit) ENV="MV2_ODP_MODE=explicit MV2_RNDV_PROTOCOL=RPUT" ;;
+        basic)    ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=R3" ;;
+        optimal)  ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=RPUT MV2_ODP_ZSR=1" ;;
+    esac
+    for bm in $BMS; do
+        x="$NPB/$bm.$CLASS.x"
+        [ -x "$x" ] || { echo "   missing $x"; continue; }
+        # shellcheck disable=SC2086
+        run "${bm}_${CLASS}_${scheme}" $COMMON $ENV -- "$x"
+    done
+done
+
+echo "===== DONE $(date) ====="
+echo "Results folder: $OUT"
