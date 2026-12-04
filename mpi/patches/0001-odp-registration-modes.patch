@@ -52,10 +52,10 @@ index fdbe416..a8dab33 100644
      lock_dreg();
  #endif /* !defined(DISABLE_PTMALLOC) */
 diff --git a/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c b/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
-index 3a18426..42df062 100644
+index 3a18426..bf067ce 100644
 --- a/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
 +++ b/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
-@@ -27,9 +27,394 @@ do {                                                          \
+@@ -27,9 +27,563 @@ do {                                                          \
  
  extern int g_atomics_support;
  
@@ -117,22 +117,105 @@ index 3a18426..42df062 100644
 +    if (v > mv2_odp_vmpin_peak) mv2_odp_vmpin_peak = v;
 +}
 +
++/* Node-wide evidence counters (read-only sysfs): the ODP driver statistics of
++ * the uverbs device (num_page_faults, num_invalidations, ...) and the HCA port
++ * hw_counters (RNR NAK retries, out-of-sequence, ...). Snapshot at the end of
++ * MPI_Init and at exit; the stats line prints the non-zero differences as
++ * node_<name>=<delta>. They count the whole node (all processes on it). */
++#include <dirent.h>
++#define MV2_CTR_MAX 64
++typedef struct { int n; char name[MV2_CTR_MAX][48]; long long val[MV2_CTR_MAX]; } mv2_ctr_t;
++static mv2_ctr_t mv2_ctr_init;
++static int mv2_ctr_have_init = 0;
++
++static void mv2_ctr_dir(const char *dir, int odp_only, mv2_ctr_t *c)
++{
++    DIR *d = opendir(dir);
++    struct dirent *e;
++    char fp[600];
++    if (!d) return;
++    while ((e = readdir(d)) && c->n < MV2_CTR_MAX) {
++        FILE *f;
++        long long v;
++        if (e->d_name[0] == '.') continue;
++        if (odp_only && !strstr(e->d_name, "page") && !strstr(e->d_name, "fault") &&
++            !strstr(e->d_name, "invalid") && !strstr(e->d_name, "prefetch")) continue;
++        snprintf(fp, sizeof(fp), "%s/%s", dir, e->d_name);
++        if (!(f = fopen(fp, "r"))) continue;
++        if (fscanf(f, "%lld", &v) == 1) {
++            snprintf(c->name[c->n], sizeof(c->name[0]), "%s", e->d_name);
++            c->val[c->n++] = v;
++        }
++        fclose(f);
++    }
++    closedir(d);
++}
++
++static void mv2_ctr_read(mv2_ctr_t *c)
++{
++    DIR *d;
++    struct dirent *e;
++    char p[300];
++    c->n = 0;
++    if ((d = opendir("/sys/class/infiniband_verbs"))) {      /* ODP driver counters */
++        while ((e = readdir(d)))
++            if (strncmp(e->d_name, "uverbs", 6) == 0) {
++                snprintf(p, sizeof(p), "/sys/class/infiniband_verbs/%s", e->d_name);
++                mv2_ctr_dir(p, 1, c);
++                if (c->n) break;
++            }
++        closedir(d);
++    }
++    if ((d = opendir("/sys/class/infiniband"))) {            /* port hw_counters */
++        while ((e = readdir(d)))
++            if (e->d_name[0] != '.') {
++                snprintf(p, sizeof(p), "/sys/class/infiniband/%s/ports/1/hw_counters", e->d_name);
++                mv2_ctr_dir(p, 0, c);
++                break;
++            }
++        closedir(d);
++    }
++}
++
++void mv2_odp_ctr_snapshot(void)
++{
++    if (mv2_odp_stats && !mv2_ctr_have_init) { mv2_ctr_read(&mv2_ctr_init); mv2_ctr_have_init = 1; }
++}
++
++static unsigned long mv2_pf_async_done = 0, mv2_pf_async_dropped = 0;
++static int mv2_zsr_prefetch = 1;
++
 +static void mv2_odp_print_stats(void)
 +{
 +    extern unsigned long dreg_stat_cache_hit, dreg_stat_cache_miss, mv2_odp_dreg_bypass;
-+    char host[64] = "";
++    char host[64] = "", ctr[2048] = "";
++    size_t used = 0;
++    int i, j;
++    mv2_ctr_t now;
 +    gethostname(host, sizeof(host));
++    if (mv2_ctr_have_init) {
++        mv2_ctr_read(&now);
++        for (i = 0; i < now.n; ++i)
++            for (j = 0; j < mv2_ctr_init.n; ++j)
++                if (strcmp(now.name[i], mv2_ctr_init.name[j]) == 0 && now.val[i] != mv2_ctr_init.val[j]) {
++                    int w = snprintf(ctr + used, sizeof(ctr) - used, " node_%s=%lld", now.name[i],
++                                     now.val[i] - mv2_ctr_init.val[j]);
++                    if (w > 0 && (size_t) w < sizeof(ctr) - used) used += (size_t) w;
++                }
++    }
 +    fprintf(stderr, "MV2_ODP_STATS host=%s pid=%d mode=%s register_memory_calls=%lu real_registrations=%lu "
 +            "implicit_returns=%lu dreg_bypassed=%lu prefetches=%lu prefetch_failures=%lu dreg_cache_hits=%lu "
 +            "dreg_cache_misses=%lu pinned_bytes_peak=%ld vmpin_kb_peak=%ld vmpin_kb_exit=%ld "
-+            "zsr=%d zsr_sends=%lu zsr_recvs_posted=%lu zsr_recvs_done=%lu\n",
++            "zsr=%d zsr_sends=%lu zsr_recvs_posted=%lu zsr_recvs_done=%lu zsr_pf_mode=%d "
++            "pf_async_done=%lu pf_async_dropped=%lu%s\n",
 +            host, (int) getpid(),
 +            mv2_odp_mode == 2 ? "implicit" : mv2_odp_mode == 1 ? "explicit" : "pin",
 +            mv2_odp_n_register, mv2_odp_n_real_reg, mv2_odp_n_implicit_ret, mv2_odp_dreg_bypass,
 +            mv2_odp_n_prefetch, mv2_odp_n_prefetch_fail,
 +            dreg_stat_cache_hit, dreg_stat_cache_miss,
 +            mv2_odp_pinned_peak, mv2_odp_vmpin_peak, mv2_odp_vmpin_kb(),
-+            mv2_zsr_enabled, mv2_zsr_n_send, mv2_zsr_n_recv_posted, mv2_zsr_n_recv_done);
++            mv2_zsr_enabled, mv2_zsr_n_send, mv2_zsr_n_recv_posted, mv2_zsr_n_recv_done,
++            mv2_zsr_enabled ? mv2_zsr_prefetch : -1, mv2_pf_async_done, mv2_pf_async_dropped, ctr);
 +}
 +
 +int mv2_odp_get_mode(void)
@@ -207,6 +290,78 @@ index 3a18426..42df062 100644
 +    return 0;
 +}
 +
++/* Asynchronous prefetch (our variant, MV2_ODP_ZSR_PREFETCH=3). The paper
++ * describes prefetch as "an asynchronous verbs-level call"; on our driver
++ * ibv_exp_prefetch_mr() blocks until the pages are mapped (0.6-200 us per call,
++ * job 34029). Here the call is handed to one helper thread per process, so the
++ * MPI critical path only enqueues it. The queue is bounded; when full the
++ * request is dropped (prefetch is only a hint) and counted. */
++#include <pthread.h>
++#define MV2_PFQ 4096
++static struct { struct ibv_mr *mr; void *a; size_t l; } mv2_pfq[MV2_PFQ];
++static unsigned long mv2_pfq_head = 0, mv2_pfq_tail = 0;
++static pthread_mutex_t mv2_pfq_mx = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t mv2_pfq_cv = PTHREAD_COND_INITIALIZER;
++static int mv2_pf_thread_started = 0;
++
++static void *mv2_pf_thread(void *unused)
++{
++    struct ibv_exp_prefetch_attr p;
++    for (;;) {
++        struct ibv_mr *mr; void *a; size_t l;
++        pthread_mutex_lock(&mv2_pfq_mx);
++        while (mv2_pfq_head == mv2_pfq_tail) pthread_cond_wait(&mv2_pfq_cv, &mv2_pfq_mx);
++        mr = mv2_pfq[mv2_pfq_tail % MV2_PFQ].mr;
++        a = mv2_pfq[mv2_pfq_tail % MV2_PFQ].a;
++        l = mv2_pfq[mv2_pfq_tail % MV2_PFQ].l;
++        ++mv2_pfq_tail;
++        pthread_mutex_unlock(&mv2_pfq_mx);
++        memset(&p, 0, sizeof(p));
++        p.flags = IBV_EXP_PREFETCH_WRITE_ACCESS; p.addr = a; p.length = l;
++        (void) ibv_exp_prefetch_mr(mr, &p);
++        __sync_fetch_and_add(&mv2_pf_async_done, 1);
++    }
++    return unused;
++}
++
++static void mv2_odp_prefetch_async(struct ibv_mr *mr, void *buf, size_t len)
++{
++    pthread_mutex_lock(&mv2_pfq_mx);
++    if (!mv2_pf_thread_started) {
++        pthread_t t;
++        pthread_attr_t at;
++        pthread_attr_init(&at);
++        pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
++        if (pthread_create(&t, &at, mv2_pf_thread, NULL) == 0) mv2_pf_thread_started = 1;
++        pthread_attr_destroy(&at);
++        if (!mv2_pf_thread_started) {                    /* fall back to the blocking call */
++            pthread_mutex_unlock(&mv2_pfq_mx);
++            mv2_odp_prefetch_range(mr, buf, len);
++            return;
++        }
++    }
++    if (mv2_pfq_head - mv2_pfq_tail < MV2_PFQ) {
++        mv2_pfq[mv2_pfq_head % MV2_PFQ].mr = mr;
++        mv2_pfq[mv2_pfq_head % MV2_PFQ].a = buf;
++        mv2_pfq[mv2_pfq_head % MV2_PFQ].l = len;
++        ++mv2_pfq_head;
++        ++mv2_odp_n_prefetch;
++        pthread_cond_signal(&mv2_pfq_cv);
++    } else {
++        ++mv2_pf_async_dropped;
++    }
++    pthread_mutex_unlock(&mv2_pfq_mx);
++}
++
++/* ZSR prefetch policy: 0 none, 1 paper (blocking, receiver before CTS + sender
++ * on CTS), 2 sender prefetch moved to RTS time (overlaps the handshake),
++ * 3 paper's points but asynchronous (helper thread) */
++static void mv2_zsr_prefetch_at(struct ibv_mr *mr, void *buf, size_t len)
++{
++    if (mv2_zsr_prefetch == 3) mv2_odp_prefetch_async(mr, buf, len);
++    else if (mv2_zsr_prefetch) mv2_odp_prefetch_range(mr, buf, len);
++}
++
 +/*===========================================================================
 + * NHPC reproduction patch: Implicit-ODP-Optimal = zero-copy send/recv
 + * rendezvous ("ZSR", paper Sec. IV-E, Fig. 10b), enabled by MV2_ODP_ZSR=1
@@ -222,11 +377,10 @@ index 3a18426..42df062 100644
 + *  - when the send completes (data is placed at the receiver - RC ack), the
 + *    normal MVAPICH2 RPUT FIN is sent, so request completion on both sides
 + *    uses the unchanged MVAPICH2 code.
-+ *  MV2_ODP_ZSR_PREFETCH=0|1 (default 1) disables/enables the two prefetches.
++ *  MV2_ODP_ZSR_PREFETCH=0|1|2|3 (default 1 = paper): see mv2_zsr_prefetch_at().
 + *===========================================================================*/
 +#include "upmi.h"
 +
-+static int mv2_zsr_prefetch = 1;
 +static struct ibv_qp **mv2_zsr_qp;            /* indexed by pg_rank, NULL = none */
 +static struct ibv_cq *mv2_zsr_cq;
 +typedef struct mv2_zsr_pending {
@@ -263,12 +417,14 @@ index 3a18426..42df062 100644
 +    int r, port;
 +
 +    mv2_odp_account_pinned(0);   /* VmPin sample at the end of MPI_Init (all modes) */
++    mv2_odp_ctr_snapshot();      /* node ODP / hw counters at the end of MPI_Init */
 +    if (!v || !atoi(v)) return 0;
 +    if (mv2_odp_get_mode() != 2) {
 +        fprintf(stderr, "MV2_ODP_ZSR=1 requires MV2_ODP_MODE=implicit - ZSR disabled\n");
 +        return 0;
 +    }
-+    if ((v = getenv("MV2_ODP_ZSR_PREFETCH")) != NULL) mv2_zsr_prefetch = !!atoi(v);
++    if ((v = getenv("MV2_ODP_ZSR_PREFETCH")) != NULL) mv2_zsr_prefetch = atoi(v);
++    if (mv2_zsr_prefetch < 0 || mv2_zsr_prefetch > 3) mv2_zsr_prefetch = 1;
 +    ctx = mv2_MPIDI_CH3I_RDMA_Process.nic_context[0];
 +    pd = mv2_MPIDI_CH3I_RDMA_Process.ptag[0];
 +    port = mv2_zsr_find_port(ctx, &pa);
@@ -348,7 +504,7 @@ index 3a18426..42df062 100644
 +    s.addr = (uintptr_t) buf; s.length = (uint32_t) len; s.lkey = mr->lkey;
 +    memset(&wr, 0, sizeof(wr));
 +    wr.wr_id = 1; wr.sg_list = &s; wr.num_sge = 1;
-+    if (mv2_zsr_prefetch) mv2_odp_prefetch_range(mr, buf, len);
++    mv2_zsr_prefetch_at(mr, buf, len);
 +    if (ibv_post_recv(mv2_zsr_qp[peer], &wr, &bad))
 +        ibv_error_abort(IBV_RETURN_ERR, "ZSR: ibv_post_recv failed");
 +    ++mv2_zsr_n_recv_posted;
@@ -381,7 +537,8 @@ index 3a18426..42df062 100644
 +    }
 +    if (sreq->mrail.rndv_buf_off != 0) return 0;
 +    mr = mv2_odp_implicit_mr(mv2_MPIDI_CH3I_RDMA_Process.ptag[0], 0);
-+    if (mv2_zsr_prefetch) mv2_odp_prefetch_range(mr, sreq->mrail.rndv_buf, sreq->mrail.rndv_buf_sz);
++    if (mv2_zsr_prefetch != 2)                  /* mode 2 prefetched at RTS time */
++        mv2_zsr_prefetch_at(mr, sreq->mrail.rndv_buf, sreq->mrail.rndv_buf_sz);
 +    p = malloc(sizeof(*p));
 +    p->sreq = sreq; p->vc = vc; p->done = 0;
 +    p->next = mv2_zsr_inflight;
@@ -397,6 +554,18 @@ index 3a18426..42df062 100644
 +    sreq->mrail.nearly_complete = 0;
 +    ++mv2_zsr_n_send;
 +    return 1;
++}
++
++/* sender, when the RTS of an RPUT rendezvous is sent (MV2_ODP_ZSR_PREFETCH=2):
++ * prefetch the send buffer now, so it overlaps the RTS/CTS round trip */
++void mv2_zsr_sender_rts(MPIDI_VC_t *vc, MPID_Request *sreq)
++{
++    struct ibv_mr *mr;
++    if (!mv2_zsr_enabled || mv2_zsr_prefetch != 2 || IS_VC_SMP(vc) || !mv2_zsr_qp[vc->pg_rank] ||
++        sreq->mrail.protocol != MV2_RNDV_PROTOCOL_RPUT || sreq->mrail.rndv_buf_sz == 0)
++        return;
++    mr = mv2_odp_implicit_mr(mv2_MPIDI_CH3I_RDMA_Process.ptag[0], 0);
++    mv2_odp_prefetch_range(mr, sreq->mrail.rndv_buf, sreq->mrail.rndv_buf_sz);
 +}
 +
 +/* called from the progress engine */
@@ -450,7 +619,7 @@ index 3a18426..42df062 100644
  
      if (g_atomics_support) {
          mr = ibv_ops.reg_mr(mv2_MPIDI_CH3I_RDMA_Process.ptag[hca_num], buf, len,
-@@ -40,6 +425,7 @@ struct ibv_mr * register_memory(void * buf, size_t len, int hca_num)
+@@ -40,6 +594,7 @@ struct ibv_mr * register_memory(void * buf, size_t len, int hca_num)
              IBV_ACCESS_LOCAL_WRITE | IBV_ACCESS_REMOTE_WRITE |
              IBV_ACCESS_REMOTE_READ);
      }
@@ -458,7 +627,7 @@ index 3a18426..42df062 100644
      DEBUG_PRINT("register return mr %p, buf %p, len %d\n", mr, buf, len);
      return mr;
  }
-@@ -48,6 +434,10 @@ int deregister_memory(struct ibv_mr * mr)
+@@ -48,6 +603,10 @@ int deregister_memory(struct ibv_mr * mr)
  {
      int ret;
  
@@ -508,10 +677,10 @@ index 0f00452..57c2410 100644
          mem_handle[i]  = (struct ibv_mr *) register_memory(buffer, size, i);
  
 diff --git a/src/mpid/ch3/channels/mrail/src/gen2/rdma_impl.h b/src/mpid/ch3/channels/mrail/src/gen2/rdma_impl.h
-index 8c80805..8420a16 100644
+index 8c80805..853b668 100644
 --- a/src/mpid/ch3/channels/mrail/src/gen2/rdma_impl.h
 +++ b/src/mpid/ch3/channels/mrail/src/gen2/rdma_impl.h
-@@ -486,6 +486,18 @@ struct process_init_info *alloc_process_init_info(int pg_size, int num_rails);
+@@ -486,6 +486,20 @@ struct process_init_info *alloc_process_init_info(int pg_size, int num_rails);
  void free_process_init_info(struct process_init_info *, int pg_size);
  struct ibv_mr * register_memory(void *, size_t len, int hca_num);
  int deregister_memory(struct ibv_mr * mr);
@@ -527,6 +696,8 @@ index 8c80805..8420a16 100644
 +int mv2_zsr_post_recv(int peer, void *buf, size_t len);
 +int mv2_zsr_try_send(MPIDI_VC_t *vc, MPID_Request *sreq, int is_smp);
 +void mv2_zsr_progress(void);
++void mv2_zsr_sender_rts(MPIDI_VC_t *vc, MPID_Request *sreq);
++void mv2_odp_ctr_snapshot(void);
  int MRAILI_Backlog_send(MPIDI_VC_t * vc, int subrail);
  int rdma_open_hca(struct mv2_MPIDI_CH3I_RDMA_Process_t *proc);
  int rdma_find_active_port(struct ibv_context *context, struct ibv_device *ib_dev, int *hca_rate, uint8_t *link_type, uint16_t *sm_lid);
@@ -593,6 +764,29 @@ index 1deed29..7de879e 100644
      /* Allocate and Init Dummy request */
      mv2_take_timestamp("mv2_create_dummy_request", NULL);
      mpi_errno = mv2_create_dummy_request();
+diff --git a/src/mpid/ch3/channels/mrail/src/rdma/ch3_istartrndvmsg.c b/src/mpid/ch3/channels/mrail/src/rdma/ch3_istartrndvmsg.c
+index bde7697..3e60b11 100644
+--- a/src/mpid/ch3/channels/mrail/src/rdma/ch3_istartrndvmsg.c
++++ b/src/mpid/ch3/channels/mrail/src/rdma/ch3_istartrndvmsg.c
+@@ -20,6 +20,8 @@
+ #include "dreg.h"
+ #include "mpidrma.h"
+ 
++void mv2_zsr_sender_rts(MPIDI_VC_t *vc, MPID_Request *sreq);   /* gen2/ibv_priv.c */
++
+ #ifdef DEBUG
+ #define DEBUG_PRINT(args...)                                  \
+ do {                                                          \
+@@ -123,6 +125,9 @@ int MPIDI_CH3_iStartRndvMsg(MPIDI_VC_t * vc,
+         if (send_req != NULL) {
+             MPID_Request_release(send_req);
+         }
++        /* NHPC ODP patch: optional early sender prefetch (MV2_ODP_ZSR_PREFETCH=2),
++         * issued after the RTS is on the wire so it overlaps the handshake */
++        mv2_zsr_sender_rts(vc, sreq);
+     } else {
+         PRINT_DEBUG(DEBUG_RNDV_verbose>1,
+                 "Enqueuing RNDV msg to rank %d, sreq: %p\n", vc->pg_rank, sreq);
 diff --git a/src/mpid/ch3/channels/mrail/src/rdma/ch3_read_progress.c b/src/mpid/ch3/channels/mrail/src/rdma/ch3_read_progress.c
 index 23f42c4..7dd573c 100644
 --- a/src/mpid/ch3/channels/mrail/src/rdma/ch3_read_progress.c
