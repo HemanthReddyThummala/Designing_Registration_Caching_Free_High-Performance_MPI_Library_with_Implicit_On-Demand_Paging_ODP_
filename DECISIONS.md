@@ -218,6 +218,12 @@ Each decision: what, why, alternatives, why rejected. Never delete old entries �
 - **Zero-copy shared-memory collectives use RDMA writes** → disabled (`MV2_USE_ZCOPY_BCAST/REDUCE=0`) in all schemes; the patch aborts with a clear message if they are left on in implicit mode.
 - **Login node kills a user's processes when the SSH session ends** → long builds run inside a held-open SSH session (not nohup/setsid).
 
+## D-029 (2026-12-05): MPI-level measurement design and reporting rules
+- **Decision:** the MPI-level Fig. 11/13 comparison uses job 08: 6 variants (4 paper schemes + prefetch-off ablations for Explicit-ODP and Optimal), OSU 5.9 `osu_latency -i 1000 -x 200` and `osu_bw -i 100 -x 10`, 3 repetitions each, ratios always to Pin-down **of the same job**, plus `mpi_first_iter` (first iteration on fresh malloc'd memory; 64 buffers round robin to load the registration cache) and the `MV2_ODP_STATS` counters.
+- **Why:** same-job ratios remove day-to-day link differences; OSU is what the paper used; the counters give direct evidence for cache elimination and pinned memory instead of inferring them from timings. 200 warm-up iterations because job 35251 showed a large first-size outlier with 10 (first touch of vbuf pools under ODP).
+- **Reporting:** "Optimal without prefetch" is our diagnostic ablation, never the paper's design. Verdicts per claim are in `reports/JOB_35252_MPI_RESULTS.md` §6.
+- **Alternative rejected:** more repetitions/longer runs — repetitions already agree within ~2 %; extra node-hours would not change the verdicts.
+
 ## Known differences from the paper (so far)
 | Aspect | Paper | Ours | Effect |
 |---|---|---|---|
@@ -225,7 +231,7 @@ Each decision: what, why, alternatives, why rejected. Never delete old entries �
 | Link speed | 100 Gb/s EDR (~11.8 GB/s measured in paper) | 4X × 10 Gb/s per lane (40 Gb/s signalling); **measured peak 3 966 MB/s** (job 34026). ~~"SDR, ~1 GB/s"~~ was a misreading of `active_speed` (per lane) — corrected 2026-12-01 | ~3× lower bandwidth; absolute numbers not comparable |
 | OFED | MLNX_OFED 3.4-2.0.0 | MLNX_OFED 4.3-1.0.1.0 🟡 | API (experimental verbs) should be similar; to verify |
 | Nodes / cores | 16 × 28 = 448 | 8 × 20 = 160 🟡 | 256-process runs impossible; 128 possible at most |
-| MPI | authors' modified MVAPICH2 (unreleased) | own 2-process messaging layer (D-005) **and, since 2026-12-05, our own patch of MVAPICH2 2.3.7 implementing the four schemes (D-027)** | MVAPICH2 version differs (paper: 2017 MVAPICH2, ours 2.3.7); our Optimal is a reconstruction from the paper's description |
+| MPI | authors' modified MVAPICH2 (unreleased) | own 2-process messaging layer (D-005) **and, since 2026-12-05, our own patch of MVAPICH2 2.3.7 implementing the four schemes (D-027), all four validated (jobs 35251/35252)** | MVAPICH2 version differs (paper: 2017 MVAPICH2, ours 2.3.7); our Optimal is a reconstruction from the paper's description |
 | Implicit ODP | true implicit MR | implicit if it works, else "arena" emulation (D-006) | arena results = emulated implicit ODP |
 | Process count | 128 / 256 | 2 (one per node) | point-to-point only |
 

@@ -1,6 +1,6 @@
 # PROJECT STATE
 
-_Last updated: 2026-12-01 (assistant) — jobs 34026 (verbs), 34027 (Fig. 11) and follow-ups 34029/34030 completed and analysed; final report outline ready. Main status record (history: PROGRESS_LOG.md, reasons: DECISIONS.md, consolidated context: CHATGPT_HANDOVER.md)._
+_Last updated: 2026-12-05 (assistant) — MPI-level implementation (patched MVAPICH2) working for all 4 schemes; MPI-level experiment job 35252 completed and analysed. Main status record (history: PROGRESS_LOG.md, reasons: DECISIONS.md, consolidated context: CHATGPT_HANDOVER.md)._
 
 ## Reproduction objective
 Reproduce and evaluate, as faithfully as our cluster allows, the HiPC 2017 paper
@@ -11,9 +11,10 @@ Reproduce and evaluate, as faithfully as our cluster allows, the HiPC 2017 paper
 ## MPI-level implementation (D-027, since 2026-12-05) — CURRENT FOCUS
 - **MVAPICH2 2.3.7 + our patch** (`mpi/patches/0001-odp-registration-modes.patch`, built by `mpi/build_mvapich2.sh` into `/home/student4/BT2024105/mpi_work/install`, hydra with PBS-TM launcher).
 - Schemes as MVAPICH2 runtime settings: Pin-down (`MV2_ODP_MODE=pin`, RPUT), Explicit-ODP (`explicit`, RPUT), Implicit-ODP-Basic (`implicit`, R3), Implicit-ODP-Optimal (`implicit`, RPUT, `MV2_ODP_ZSR=1`); common `MV2_USE_RDMA_FAST_PATH=0 MV2_USE_SRQ=0 MV2_USE_ZCOPY_BCAST=0 MV2_USE_ZCOPY_REDUCE=0`.
-- Status: Pin-down, Explicit-ODP, Basic — **MPI data check PASS, OSU latency/bandwidth run** (smoke job 35250). Optimal (ZSR) — duplicate-FIN bug fixed in `5e474fc`; re-test pending.
+- Status: **all four schemes pass the MPI data check** (smoke job 35251 after the duplicate-FIN fix `5e474fc`; again in job 35252 incl. 2 prefetch-off ablations).
+- **MPI-level results (job 35252, `reports/JOB_35252_MPI_RESULTS.md`):** 48/48 runs OK, data check PASS for all 6 variants. Registration cache eliminated (1 registration/process, 0 cache lookups) **reproduced**; pinned memory Pin-down 100.7 MB vs implicit 0 MB (Fig. 13 style) **reproduced**; ≤ 64 KB implicit schemes 0.85–1.01× Pin-down latency **reproduced**; ≥ 256 KB Optimal (paper design, with prefetch) 1.36–2.04× latency **measured but not reproduced** (without prefetch 1.04–1.06× at 256 KB/4 MB, 1.71× at 1 MB); Basic vs Optimal **partially reproduced**; Explicit-ODP = Pin-down in steady state **reproduced**; first-iteration cost **partially reproduced**.
 - Hardware constraints found (D-028): implicit key has no remote access (matches paper Table I); no ODP on SRQ receives; zero-copy collectives need RDMA.
-- Next: Optimal smoke test → full OSU comparison (Fig. 11, repetitions) → application benchmarks (NPB) if feasible → final report + slides.
+- Next: application benchmarks (NPB; needs the student's approval: download + multi-node runs) → final report + slides.
 
 ## Chosen implementation strategy (D-005)
 1. `src/verbs_pingpong.c` — verbs-level experiments (paper Figs. 4–6), registration cost, capability probe.
@@ -101,15 +102,15 @@ Legend: ✅ VERIFIED (raw output read by the assistant from the cluster) · 🟢
 - Verdicts (D-026): prefetch cost = main cause in 32 KB–1 MB **supported**; NUMA-balancing invalidations at ≥ 2 MB **plausible, unproven**; Basic copy-hiding and RNR explanations **untested**.
 
 ## Pending work
-1. Commit the follow-up report, figures, `analysis/plot_followup.py`, `reports/FINAL_REPORT_OUTLINE.md` and the 4 MD files (student wants the file list first).
-2. Write the final report from `reports/FINAL_REPORT_OUTLINE.md`.
+1. Application benchmarks (paper Fig. 12): NAS NPB (CG/MG/FT/IS etc.) with the 4 schemes on several nodes — **awaiting the student's approval** (small download ~0.5 MB tarball; runs use up to 8 nodes).
+2. Final report (from `reports/FINAL_REPORT_OUTLINE.md`, now including the MPI level), implementation/build report, slides for a 10th-standard audience.
 3. (Deferred by the student) experiment (c): RNR sweep for Basic/Optimal at 1–4 MB.
 
 ## Current blockers
-- None. Waiting for the student's OK on the commit file list.
+- None technical. Application runs need the student's OK (resource commitment).
 
 ## Exact next action
-Student confirms the commit file list; then the assistant drafts the final report.
+Student approves (or declines) the NPB application runs; meanwhile the assistant drafts the final report and slides.
 
 ## Where results are
 - **Job 34026:** cluster `/home/student4/.pbs_route/output/odp_results/verbs_34026/` (95 files); laptop copy `results/verbs_34026/` (92 entries, executables excluded; uncommitted); job log `/home/student4/.pbs_route/output/student4_20261201_212155_807324595.out/.err`.
@@ -117,4 +118,6 @@ Student confirms the commit file list; then the assistant drafts the final repor
 - **Job 34027:** cluster `/home/student4/.pbs_route/output/odp_results/mpi_34027/` (34 files); laptop copy `results/mpi_34027/` (uncommitted); job log `/home/student4/.pbs_route/output/student4_20261201_213334_629711408.out/.err`.
 - **Job 34029 (a):** `/home/student4/.pbs_route/output/odp_results/diag_34029/`; local `results/diag_34029/`; log `…/output/student4_20261201_221154_529585924.out`.
 - **Job 34030 (b):** `/home/student4/.pbs_route/output/odp_results/ablation_34030/`; local `results/ablation_34030/`; log `…/output/student4_20261201_221154_834082890.out`.
+- **Job 35251 (MPI smoke, 4 schemes):** `/home/student4/.pbs_route/output/odp_results/mpismoke_35251/`; log `…/output/student4_20261205_045812_081127018.out`.
+- **Job 35252 (MPI experiments):** `/home/student4/.pbs_route/output/odp_results/mpiexp_35252/` (51 files); laptop copy `results/mpiexp_35252/` (uncommitted); log `…/output/student4_20261205_050327_077808158.out`.
 - Future jobs: `/home/student4/.pbs_route/output/odp_results/<name>_<JOBID>/`.

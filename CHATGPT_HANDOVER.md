@@ -1,6 +1,6 @@
 # CHATGPT / ASSISTANT HANDOVER — NHPC Implicit-ODP project
 
-_Last updated: 2026-12-01 (after jobs 34026, 34027 and follow-ups 34029/34030). Consolidated context. Main status record: PROJECT_STATE.md; history: PROGRESS_LOG.md; rationale: DECISIONS.md (D-001 … D-026). If this file and PROJECT_STATE.md disagree, PROJECT_STATE.md wins._
+_Last updated: 2026-12-05 (after MPI-level jobs 35251/35252). Consolidated context. Main status record: PROJECT_STATE.md; history: PROGRESS_LOG.md; rationale: DECISIONS.md (D-001 … D-029). If this file and PROJECT_STATE.md disagree, PROJECT_STATE.md wins._
 
 ## 1. Objective and paper
 - Paper: M. Li, X. Lu, H. Subramoni, D. K. Panda, **"Designing Registration Caching Free High-Performance MPI Library with Implicit On-Demand Paging (ODP) of InfiniBand"**, HiPC 2017, pp. 62–71, DOI 10.1109/HiPC.2017.00017. PDF in repo root.
@@ -36,7 +36,8 @@ _Last updated: 2026-12-01 (after jobs 34026, 34027 and follow-ups 34029/34030). 
 ## 5b. MPI-level implementation (2026-12-05, D-027/D-028)
 - MVAPICH2 2.3.7 patched (`mpi/patches/0001-odp-registration-modes.patch`), built in user space by `mpi/build_mvapich2.sh` (run on the login node inside a held-open SSH session; ~15 min full, ~2 min incremental) into `/home/student4/BT2024105/mpi_work/install`; `mpiexec -launcher pbs`.
 - Switches: `MV2_ODP_MODE=pin|explicit|implicit`, `MV2_ODP_ZSR=1` (Optimal), `MV2_ODP_PREFETCH`, `MV2_ODP_ZSR_PREFETCH`, `MV2_ODP_STATS=1`. Required in implicit modes: `MV2_USE_SRQ=0`, `MV2_USE_RDMA_FAST_PATH=0`, `MV2_USE_ZCOPY_BCAST=0`, `MV2_USE_ZCOPY_REDUCE=0` (we set them for all schemes).
-- Tests: `mpi/tests/mpi_odp_check.c`, job `cluster_scripts/07_mpi_odp_smoke.pbs`. Smoke jobs 35248/35249/35250: pin, explicit, basic PASS; Optimal fixed in `5e474fc` (re-test pending).
+- Tests: `mpi/tests/mpi_odp_check.c`, `mpi/tests/mpi_first_iter.c`; jobs `cluster_scripts/07_mpi_odp_smoke.pbs` (smoke) and `08_mpi_odp_experiments.pbs` (measurements). Smoke 35251: **all four schemes PASS** (Optimal fixed in `5e474fc`).
+- **MPI-level results (job 35252, `reports/JOB_35252_MPI_RESULTS.md`):** 48/48 runs OK, data check PASS for all 6 variants. Registration cache eliminated (1 registration/process, 0 cache lookups) **reproduced**; pinned memory Pin-down 100.7 MB vs implicit 0 MB (Fig. 13 style) **reproduced**; ≤ 64 KB implicit schemes 0.85–1.01× Pin-down latency **reproduced**; ≥ 256 KB Optimal (paper design, with prefetch) 1.36–2.04× latency **measured but not reproduced** (without prefetch 1.04–1.06× at 256 KB/4 MB, 1.71× at 1 MB); Basic vs Optimal **partially reproduced**; Explicit-ODP = Pin-down in steady state **reproduced**; first-iteration cost **partially reproduced**.
 
 ## 6. Experiments completed and actual results
 - **Job 33090** (2026-11-28): all steps ran; only its log was read (per-run files in `/home/student3`, not accessed; superseded).
@@ -62,7 +63,8 @@ _Last updated: 2026-12-01 (after jobs 34026, 34027 and follow-ups 34029/34030). 
 ## 7. Not yet completed
 - Final report (outline in `reports/FINAL_REPORT_OUTLINE.md`).
 - Deferred: experiment (c) RNR sweep for Basic/Optimal at 1–4 MB.
-- Fig. 12 (applications) will **not** be reproduced (D-008).
+- Fig. 12 (applications): now possible with the patched MVAPICH2 (D-027); NPB runs await the student's approval.
+- Slides for a 10th-standard audience; implementation/build report.
 
 ## 8. Known problems / limitations
 - Implicit ODP: accepted + functional (page-fault counters) but not advertised by the device (D-020/D-024).
@@ -73,12 +75,12 @@ _Last updated: 2026-12-01 (after jobs 34026, 34027 and follow-ups 34029/34030). 
 D-005 standalone strategy · D-006 arena substitute · D-007 parameters (eager 16 KB, chunk 16 KB, credits 256+128, OSU iterations) · D-008 no applications · D-012/D-017 pbsdsh only, by index · D-015 POSIX scripts · D-016/D-022 results outside the repo, in the wrapper output area · D-018 jobs run as student3 · D-020/D-024 interpretation rules · D-021 directory rule · D-023 sanitised audit.
 
 ## 10. Current phase
-**Phase G (final analysis):** all planned experiments done and analysed; final report outline ready.
+**MPI-level reproduction (D-027):** patched MVAPICH2 validated for all 4 schemes; MPI-level Fig. 11/13 measured (job 35252). Remaining: applications (Fig. 12), final report, slides.
 
 ## 11. Exact next steps
-1. Student confirms the commit list (follow-up report + figures, `analysis/plot_followup.py`, outline, 4 MD files) → commit and push.
-2. Write the final report from `reports/FINAL_REPORT_OUTLINE.md` (numbers only from the job reports).
-3. Optional, deferred: experiment (c).
+1. Student approves/declines NPB application runs (download + up to 8 nodes).
+2. Final report (outline `reports/FINAL_REPORT_OUTLINE.md` + `reports/JOB_35252_MPI_RESULTS.md`) and 10th-standard slides.
+3. Optional, deferred: experiment (c) RNR sweep.
 
 ## 12. PBS jobs and logs
 | Job | Script | Outcome |
@@ -92,6 +94,9 @@ D-005 standalone strategy · D-006 arena substitute · D-007 parameters (eager 1
 | **34027** | 03 | **completed + analysed**; log `…/output/student4_20261201_213334_629711408.out`; results `…/output/odp_results/mpi_34027/` |
 | **34029** | 05 | **completed + analysed** (kernel settings, prefetch timing); log `…/output/student4_20261201_221154_529585924.out`; results `…/output/odp_results/diag_34029/` |
 | **34030** | 06 | **completed + analysed** (corrected ablation); log `…/output/student4_20261201_221154_834082890.out`; results `…/output/odp_results/ablation_34030/` |
+| 35248–35250 | 07 | MPI smoke; bugs found and fixed (SRQ, zero-copy collectives, ZSR hang, duplicate FIN) |
+| **35251** | 07 | MPI smoke, all 4 schemes PASS; `…/output/odp_results/mpismoke_35251/` |
+| **35252** | 08 | **completed + analysed** (MPI-level Fig. 11/13); log `…/output/student4_20261205_050327_077808158.out`; results `…/output/odp_results/mpiexp_35252/` |
 
 ## 13. Do NOT repeat
 - Do not re-run jobs 02 (34026), 03 (34027), 05 (34029) or 06 (34030) as they are — all complete and analysed; only changed experiments (e.g. deferred experiment (c)) are worth new jobs.
