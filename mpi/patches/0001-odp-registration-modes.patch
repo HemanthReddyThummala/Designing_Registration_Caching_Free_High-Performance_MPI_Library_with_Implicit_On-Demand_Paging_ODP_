@@ -52,10 +52,10 @@ index fdbe416..a8dab33 100644
      lock_dreg();
  #endif /* !defined(DISABLE_PTMALLOC) */
 diff --git a/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c b/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
-index 3a18426..7dc5346 100644
+index 3a18426..42df062 100644
 --- a/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
 +++ b/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
-@@ -27,9 +27,382 @@ do {                                                          \
+@@ -27,9 +27,394 @@ do {                                                          \
  
  extern int g_atomics_support;
  
@@ -230,12 +230,16 @@ index 3a18426..7dc5346 100644
 +static struct ibv_qp **mv2_zsr_qp;            /* indexed by pg_rank, NULL = none */
 +static struct ibv_cq *mv2_zsr_cq;
 +typedef struct mv2_zsr_pending {
-+    MPID_Request *sreq; MPIDI_VC_t *vc; struct mv2_zsr_pending *next;
++    MPID_Request *sreq; MPIDI_VC_t *vc; int done; struct mv2_zsr_pending *next;
 +} mv2_zsr_pending_t;
-+/* sends posted on a ZSR QP whose completion has not been seen yet. MVAPICH2's
-+ * flow list (MPIDI_CH3I_MRAILI_Process_rndv) calls the rput push again for every
-+ * request that is not "nearly complete"; such repeated calls must do nothing,
-+ * otherwise the normal RPUT code would send the FIN before the data has landed. */
++/* ZSR sends that are in flight or completed but not yet FIN'ed.
++ * MVAPICH2's flow list (MPIDI_CH3I_MRAILI_Process_rndv) calls the rput push for
++ * the head request of a connection until it is "nearly complete". So:
++ *   push #1          -> post the IB SEND, record it here (done = 0)
++ *   push while !done -> nothing
++ *   CQ completion    -> done = 1 (only marks it; no FIN from the CQ handler)
++ *   push with done   -> send the FIN exactly once, nearly_complete = 1, forget it
++ * This keeps the FIN after the data and never sends it twice. */
 +static mv2_zsr_pending_t *mv2_zsr_inflight = NULL;
 +static int mv2_zsr_in_progress = 0;
 +
@@ -357,16 +361,29 @@ index 3a18426..7dc5346 100644
 +    struct ibv_sge s;
 +    struct ibv_send_wr wr, *bad;
 +    struct ibv_mr *mr;
-+    mv2_zsr_pending_t *p;
++    mv2_zsr_pending_t *p, **pp;
++    int rail;
 +    if (!mv2_zsr_enabled || is_smp || !mv2_zsr_qp[vc->pg_rank] || sreq->mrail.rndv_buf_sz == 0)
 +        return 0;
-+    for (p = mv2_zsr_inflight; p; p = p->next)    /* repeated push: already on the wire */
-+        if (p->sreq == sreq) return 1;
++    for (pp = &mv2_zsr_inflight; *pp; pp = &(*pp)->next) {   /* repeated push */
++        p = *pp;
++        if (p->sreq != sreq) continue;
++        if (p->done) {                       /* data landed: FIN now, exactly once */
++            *pp = p->next;
++            for (rail = 0; rail < rdma_num_rails; rail++)
++                MRAILI_RDMA_Put_finish(vc, sreq, rail);
++            sreq->mrail.nearly_complete = 1;
++            free(p);
++        } else {
++            sreq->mrail.nearly_complete = 0; /* still on the wire */
++        }
++        return 1;
++    }
 +    if (sreq->mrail.rndv_buf_off != 0) return 0;
 +    mr = mv2_odp_implicit_mr(mv2_MPIDI_CH3I_RDMA_Process.ptag[0], 0);
 +    if (mv2_zsr_prefetch) mv2_odp_prefetch_range(mr, sreq->mrail.rndv_buf, sreq->mrail.rndv_buf_sz);
 +    p = malloc(sizeof(*p));
-+    p->sreq = sreq; p->vc = vc;
++    p->sreq = sreq; p->vc = vc; p->done = 0;
 +    p->next = mv2_zsr_inflight;
 +    mv2_zsr_inflight = p;
 +    s.addr = (uintptr_t) sreq->mrail.rndv_buf; s.length = (uint32_t) sreq->mrail.rndv_buf_sz;
@@ -395,14 +412,9 @@ index 3a18426..7dc5346 100644
 +            ibv_va_error_abort(IBV_STATUS_ERR, "ZSR completion error: %s (opcode %d)",
 +                               ibv_ops.wc_status_str(wc[i].status), wc[i].opcode);
 +        if (wc[i].opcode == IBV_WC_SEND) {
-+            mv2_zsr_pending_t *p = (mv2_zsr_pending_t *)(uintptr_t) wc[i].wr_id, **pp;
-+            for (pp = &mv2_zsr_inflight; *pp; pp = &(*pp)->next)   /* unlink */
-+                if (*pp == p) { *pp = p->next; break; }
-+            /* data has been placed at the receiver (RC ack): now the FIN */
-+            for (rail = 0; rail < rdma_num_rails; rail++)
-+                MRAILI_RDMA_Put_finish(p->vc, p->sreq, rail);
-+            p->sreq->mrail.nearly_complete = 1;
-+            free(p);
++            /* data has been placed at the receiver (RC ack); the FIN is sent by
++             * the next push of this request (see mv2_zsr_try_send) */
++            ((mv2_zsr_pending_t *)(uintptr_t) wc[i].wr_id)->done = 1;
 +        } else {
 +            ++mv2_zsr_n_recv_done;   /* request completion comes with the FIN */
 +        }
@@ -438,7 +450,7 @@ index 3a18426..7dc5346 100644
  
      if (g_atomics_support) {
          mr = ibv_ops.reg_mr(mv2_MPIDI_CH3I_RDMA_Process.ptag[hca_num], buf, len,
-@@ -40,6 +413,7 @@ struct ibv_mr * register_memory(void * buf, size_t len, int hca_num)
+@@ -40,6 +425,7 @@ struct ibv_mr * register_memory(void * buf, size_t len, int hca_num)
              IBV_ACCESS_LOCAL_WRITE | IBV_ACCESS_REMOTE_WRITE |
              IBV_ACCESS_REMOTE_READ);
      }
@@ -446,7 +458,7 @@ index 3a18426..7dc5346 100644
      DEBUG_PRINT("register return mr %p, buf %p, len %d\n", mr, buf, len);
      return mr;
  }
-@@ -48,6 +422,10 @@ int deregister_memory(struct ibv_mr * mr)
+@@ -48,6 +434,10 @@ int deregister_memory(struct ibv_mr * mr)
  {
      int ret;
  
