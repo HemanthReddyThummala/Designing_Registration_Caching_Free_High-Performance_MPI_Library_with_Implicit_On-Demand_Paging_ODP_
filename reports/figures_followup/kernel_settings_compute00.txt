@@ -1,0 +1,12 @@
+/proc/sys/kernel/numa_balancing = 1
+/proc/sys/kernel/numa_balancing_scan_delay_ms = 1000
+/proc/sys/kernel/numa_balancing_scan_period_min_ms = 1000
+/proc/sys/kernel/numa_balancing_scan_period_max_ms = 60000
+/proc/sys/kernel/numa_balancing_scan_size_mb = 256
+/sys/kernel/mm/transparent_hugepage/enabled = [always] madvise never
+/sys/kernel/mm/transparent_hugepage/defrag = [always] madvise never
+/sys/kernel/mm/transparent_hugepage/khugepaged/defrag = 1
+/sys/kernel/mm/transparent_hugepage/khugepaged/pages_to_scan = 4096
+/sys/kernel/mm/transparent_hugepage/khugepaged/scan_sleep_millisecs = 10000
+/proc/sys/vm/zone_reclaim_mode = 0
+/proc/sys/vm/swappiness = 60

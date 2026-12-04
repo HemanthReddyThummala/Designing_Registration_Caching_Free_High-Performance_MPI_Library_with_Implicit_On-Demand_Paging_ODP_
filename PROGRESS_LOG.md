@@ -218,5 +218,23 @@ Newest entries at the bottom. Never delete old entries.
 - **Conclusion recorded (D-025):** ≤ 16 KB equality and registration-cache-free / zero-pinning properties agree with the paper; the paper's rendezvous ordering (Optimal ≈ Pin-down, Basic worse) is not reproduced on our system.
 - **Files changed (local):** `analysis/plot.py`, `reports/JOB_34026_VERBS_RESULTS.md`, `reports/figures_34026/*`, `reports/JOB_34027_PROTOCOL_RESULTS.md`, `reports/figures_34027/*`, 4 MD files. Not committed yet (student asked to see the list first).
 - **Next action:** student confirms the commit list; decides on D-025 follow-ups.
+
+## 2026-12-01 — Reports committed; follow-up experiments (a) and (b) run once each and analysed (assistant; approved by student)
+- **Git:** commit `400a874cc800ce97d90d4b47c0305af318bd00bd` "Add job 34026/34027 result reports and figures; Fig. 5 page plot and ratio table in plot.py" — exactly the 16 approved files (2 reports, 6 + 3 figure/CSV files, `analysis/plot.py`, 4 MD files); pushed `eb799bf..400a874`; no co-author trailer.
+- **Code for the follow-ups:** `src/verbs_pingpong.c` (`-t prefetch`: 200 timed calls on mapped pages, 20 on fresh `mmap` buffers, explicit and implicit keys, 4 KB–4 MB); `src/proto_bench.c` (`-P` = no per-message prefetch only, new `-N` = no start-up prefetch); `cluster_scripts/lib_pair.sh` (`results_init` split from `pair_init`, behaviour of jobs 02/03 unchanged); new `cluster_scripts/05_kernel_prefetch_diag.pbs`, `06_prefetch_ablation.pbs`; `analysis/collect.py` excludes `nopf` runs from scheme averages. Checks: `bash --posix -n` OK for all job scripts; compile-only check on the login node (`gcc -std=gnu99 -Wall -fsyntax-only` with the build flags, in a temporary folder inside BT2024105 that was removed afterwards) → all three C files OK, no warnings.
+- **Git:** commit `cdfe74f8bc9585289c0d02e454e4b15ed2580e36` "Add prefetch timing test, split -P/-N prefetch options, follow-up jobs 05/06 (D-025)" pushed `400a874..cdfe74f`; cluster repo fast-forwarded to `cdfe74f`, clean, `sh -n` OK, queue empty, no existing diag_/ablation_ folders.
+- **Jobs (each submitted once, wrapper, from repo root):**
+  - **34029** (a) `05_kernel_prefetch_diag.pbs`, log `/home/student4/.pbs_route/output/student4_20261201_221154_529585924.out` (`.err` empty), compute00; results `…/odp_results/diag_34029/`.
+  - **34030** (b) `06_prefetch_ablation.pbs`, log `/home/student4/.pbs_route/output/student4_20261201_221154_834082890.out` (`.err` empty), compute00 + compute01; 9/9 runs ok, 9/9 VALIDATION PASS; results `…/odp_results/ablation_34030/`.
+  - Both left the queue within 220 s. Copied locally to `results/diag_34029/` (7 entries) and `results/ablation_34030/` (57 entries), executables excluded, uncommitted.
+- **Measurements:**
+  - kernel (compute00): `numa_balancing=1`, scan period 1–60 s, scan size 256 MB; THP `enabled=always`, `defrag=always`; `zone_reclaim_mode=0`; numactl not installed.
+  - prefetch call median (µs), mapped / fresh: explicit 4 KB 6.05/7.73, 64 KB 0.67/13.48, 1 MB 0.58/48.66, 4 MB 159.98/197.62; implicit 4 KB 6.74/5.41, 64 KB 8.21/7.90, 1 MB 30.61/37.52, 4 MB 0.92/157.17; 0 failures.
+  - ablation latency (µs, pin / optimal / optimal w/o per-message prefetch): 32 KB 14.68 / 27.47 / 17.45; 256 KB 72.57 / 101.10 / 75.39; 1 MB 271.54 / 740.14 / 273.78; 2 MB 536.44 / 1 382.03 / 1 646.50; 4 MB 1 064.98 / 1 963.11 / 1 403.41. Bandwidth w/o prefetch = pin (e.g. 1 MB 3 962 vs 3 963 MB/s); with prefetch 3 499.
+  - 1 MB ODP counters: with prefetch 126–145 faults, 3 082 invalidated pages; without prefetch 2 faults, 0 invalidated pages. 4 MB: ~3 000 invalidated pages in both variants.
+  - `/proc/vmstat` per run per node: `numa_pte_updates` 10 841–13 569, `numa_hint_faults` 1 818–2 916 (all configurations), `numa_pages_migrated` 0, `thp_split` 0, `thp_fault_alloc` ≈ 7.
+- **Analysis files:** `analysis/plot_followup.py` (new) → `followup_ablation_ratio.png`, `followup_prefetch_cost.png`; report `reports/FOLLOWUP_34029_34030_RESULTS.md` (+ `reports/figures_followup/`, incl. `kernel_settings_compute00.txt`); update note added to `reports/JOB_34027_PROTOCOL_RESULTS.md`; `reports/FINAL_REPORT_OUTLINE.md` created.
+- **Not committed yet** (waiting for the student's OK on the file list): the new reports/figures, `analysis/plot_followup.py`, the 4 MD files.
+- **Next action:** student approves the commit list; then write the final report from the outline.
 - Files changed: `cluster_scripts/02_verbs_experiments.pbs`, `cluster_scripts/03_mpi_level_experiments.pbs`, `cluster_scripts/lib_pair.sh`, the three documentation files.
 - Tests performed: static review only (no execution).

@@ -1,6 +1,6 @@
 # PROJECT STATE
 
-_Last updated: 2026-12-01 (assistant) — jobs 34026 (verbs) and 34027 (protocol schemes, Fig. 11) completed and analysed. Main status record (history: PROGRESS_LOG.md, reasons: DECISIONS.md, consolidated context: CHATGPT_HANDOVER.md)._
+_Last updated: 2026-12-01 (assistant) — jobs 34026 (verbs), 34027 (Fig. 11) and follow-ups 34029/34030 completed and analysed; final report outline ready. Main status record (history: PROGRESS_LOG.md, reasons: DECISIONS.md, consolidated context: CHATGPT_HANDOVER.md)._
 
 ## Reproduction objective
 Reproduce and evaluate, as faithfully as our cluster allows, the HiPC 2017 paper
@@ -57,6 +57,9 @@ Legend: ✅ VERIFIED (raw output read by the assistant from the cluster) · 🟢
 | Job 02 | `cluster_scripts/02_verbs_experiments.pbs` | completed twice: job 33090 (old result location) and **job 34026 (D-022 location, analysed)** ✅ |
 | Job 03 | `cluster_scripts/03_mpi_level_experiments.pbs` | **completed once (job 34027)**, all 13 runs validated, analysed ✅ |
 | Job 04 export | `cluster_scripts/04_export_results.pbs` | uncommitted; **no longer needed** (34026 replaces 33090's inaccessible data) |
+| Job 05 diagnostics | `cluster_scripts/05_kernel_prefetch_diag.pbs` | completed once (job 34029) ✅ |
+| Job 06 ablation | `cluster_scripts/06_prefetch_ablation.pbs` | completed once (job 34030), 9/9 validated ✅ |
+| Follow-up plots | `analysis/plot_followup.py` | written, run on 34029/34030 ✅ (uncommitted) |
 | Launcher | `cluster_scripts/lib_pair.sh` | works ✅; writes to the wrapper output area with umask 022 (D-022) |
 | Analysis | `analysis/collect.py`, `plot.py`, `paper_values.csv` | **run on job 34026** ✅ (CSV in `analysis/csv/`, figures in `analysis/figures/`, local, uncommitted) |
 | Results reports | `reports/JOB_34026_VERBS_RESULTS.md` (+ `reports/figures_34026/`), `reports/JOB_34027_PROTOCOL_RESULTS.md` (+ `reports/figures_34027/`) | written ✅ (local; commit awaiting the student's OK on the file list) |
@@ -84,19 +87,27 @@ Legend: ✅ VERIFIED (raw output read by the assistant from the cluster) · 🟢
 - Evidence: ~+14 µs per rendezvous message for both prefetching schemes where no faults occur (2 prefetch calls/message → ≈ 7 µs per call, inferred); ~2 000–3 300 invalidated pages and repeated faults per run at ≥ 1 MB for ODP schemes only (cause unverified; hypothesis: kernel page migration such as NUMA balancing).
 - Ablation (Optimal without prefetch, 1 run) is confounded: it also disables the start-up prefetch of eager buffers (D-025).
 
+**Follow-ups 34029 (a) + 34030 (b)** (commit `cdfe74f`; report `reports/FOLLOWUP_34029_34030_RESULTS.md`):
+- compute00 kernel: NUMA balancing **on**, THP **always**; NUMA scanning active during every run (≈ 11–13 k PTE updates/run/node), no page migrations.
+- one prefetch call costs 0.6–160 µs on already-mapped pages (erratic), 5–198 µs on fresh pages (grows with size).
+- **Corrected ablation (3 reps, 9/9 validated):** Optimal *without* per-message prefetch ≈ Pin-down from 32 KB to 1 MB (bandwidth 0.999–1.000×, latency 1.01–1.19×); *with* prefetch (paper design) 1.3–2.7× latency. ≥ 2 MB: both variants slower than Pin-down, ~3 000 invalidated pages even without prefetch.
+- Verdicts (D-026): prefetch cost = main cause in 32 KB–1 MB **supported**; NUMA-balancing invalidations at ≥ 2 MB **plausible, unproven**; Basic copy-hiding and RNR explanations **untested**.
+
 ## Pending work
-1. Commit the two reports + their figures (student asked to see the file list first).
-2. Optional follow-ups to explain the Fig. 11 differences (D-025): read-only diagnostic job (NUMA balancing / THP settings, prefetch call latency), corrected ablation with 3 reps, RNR sweep for Basic/Optimal — **each needs approval**.
-3. Final report (reproduced / not reproduced / differences / limitations).
+1. Commit the follow-up report, figures, `analysis/plot_followup.py`, `reports/FINAL_REPORT_OUTLINE.md` and the 4 MD files (student wants the file list first).
+2. Write the final report from `reports/FINAL_REPORT_OUTLINE.md`.
+3. (Deferred by the student) experiment (c): RNR sweep for Basic/Optimal at 1–4 MB.
 
 ## Current blockers
-- None technical. Waiting for the student's OK on the commit file list, and a decision on the optional follow-up experiments.
+- None. Waiting for the student's OK on the commit file list.
 
 ## Exact next action
-Student confirms the commit file list (reports + figures + docs + `analysis/plot.py`) and decides whether to run the D-025 follow-up experiments or go straight to the final report.
+Student confirms the commit file list; then the assistant drafts the final report.
 
 ## Where results are
 - **Job 34026:** cluster `/home/student4/.pbs_route/output/odp_results/verbs_34026/` (95 files); laptop copy `results/verbs_34026/` (92 entries, executables excluded; uncommitted); job log `/home/student4/.pbs_route/output/student4_20261201_212155_807324595.out/.err`.
 - Job 33090: log `/home/student4/.pbs_route/output/student4_20261128_071248_528175897.out`; per-run files in `/home/student3/odp_results/verbs_33090/` (not accessed, superseded by 34026).
 - **Job 34027:** cluster `/home/student4/.pbs_route/output/odp_results/mpi_34027/` (34 files); laptop copy `results/mpi_34027/` (uncommitted); job log `/home/student4/.pbs_route/output/student4_20261201_213334_629711408.out/.err`.
+- **Job 34029 (a):** `/home/student4/.pbs_route/output/odp_results/diag_34029/`; local `results/diag_34029/`; log `…/output/student4_20261201_221154_529585924.out`.
+- **Job 34030 (b):** `/home/student4/.pbs_route/output/odp_results/ablation_34030/`; local `results/ablation_34030/`; log `…/output/student4_20261201_221154_834082890.out`.
 - Future jobs: `/home/student4/.pbs_route/output/odp_results/<name>_<JOBID>/`.

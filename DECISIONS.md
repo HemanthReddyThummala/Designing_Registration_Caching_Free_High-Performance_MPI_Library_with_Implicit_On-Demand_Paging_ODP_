@@ -190,6 +190,17 @@ Each decision: what, why, alternatives, why rejected. Never delete old entries �
 - **Alternatives considered:** tuning our implementation until it matches the paper (rejected — would bias the reproduction; any optimisation must be labelled as ours); dropping the ablation from the plots (rejected — hiding a run is worse than explaining it).
 - **Follow-ups proposed (not run):** read-only kernel-settings + prefetch-latency diagnostic job; corrected ablation × 3; RNR sweep for Basic/Optimal at 1–4 MB.
 
+## D-026 (2026-12-01): Follow-up results (jobs 34029/34030) and how they are reported
+- **Code decisions:** `proto_bench -P` now means only "no per-message prefetch"; new `-N` means only "no start-up prefetch of eager buffers" (fixes the D-025 confound). `verbs_pingpong -t prefetch` added to time single prefetch calls. `lib_pair.sh` got `results_init` so single-node jobs use the same D-022 results area. Jobs 05 (diagnostics, 1 node) and 06 (ablation, 2 nodes, with Pin-down and paper-design Optimal as same-job controls). Kernel settings and `/proc/vmstat` are only read.
+- **Verdicts (see `reports/FOLLOWUP_34029_34030_RESULTS.md` §5):**
+  - per-message prefetch is the main reason Optimal is slower than Pin-down in 32 KB–1 MB on our system — **supported** (removing it restores Pin-down bandwidth 0.999–1.000× and latency 1.01–1.19×);
+  - "≈ 7 µs per call" — **partly supported** (measured 0.6–160 µs, erratic);
+  - prefetch-related faults/invalidations at 1 MB — **supported (observational)**;
+  - kernel NUMA balancing causes the ≥ 2 MB invalidations — **plausible, unproven** (enabled and active; cannot be disabled by us);
+  - Basic copy cost hidden by the slower link; RNR waits for Basic at 2–4 MB — **untested** (experiment (c) skipped by the student).
+- **Reporting rule:** "Optimal without per-message prefetch" is **our diagnostic modification**, never presented as the paper's design. The paper's Fig. 11 result stays "not reproduced with the paper's design on our system"; the follow-up explains why.
+- **Alternatives considered:** disabling NUMA balancing / THP to test the hypothesis (rejected: system change, forbidden); running experiment (c) (deferred by the student).
+
 ## Known differences from the paper (so far)
 | Aspect | Paper | Ours | Effect |
 |---|---|---|---|

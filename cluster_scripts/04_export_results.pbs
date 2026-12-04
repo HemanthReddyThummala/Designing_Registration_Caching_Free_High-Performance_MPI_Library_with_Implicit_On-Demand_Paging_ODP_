@@ -1,0 +1,75 @@
+#!/bin/sh
+#==============================================================================
+# 04_export_results.pbs - export one finished results folder through the PBS
+#                         job output file (READ-ONLY, ~1 minute, 1 core)
+#
+# Why: jobs on this cluster run as `student3`; results are in
+#      /home/student3/odp_results/<name>_<JOBID>/, which the student4 login
+#      cannot read. The PBS output file of a job IS delivered to the submitting
+#      login (proven by jobs 32978-33090), so this job prints:
+#        1. a MANIFEST: size + sha256 of every result file,
+#        2. one gzip'ed tar archive of the folder, base64-encoded, between
+#           "-----BEGIN ODP EXPORT ..." and "-----END ODP EXPORT ..." lines.
+#      The student4 login decodes it back into files and verifies checksums.
+#
+# Safety: reads the results folder only (no chmod/chown, nothing modified or
+#         deleted there). The only file written is a temporary archive in the
+#         node's /tmp, removed when the job ends. Compiled programs
+#         (bin/verbs_pingpong, bin/proto_bench) are left out; bin/build.log is kept.
+#
+# Submit (from any folder; the default exports verbs_33090):
+#     qsub -v EXPORT_NAME=verbs_33090 cluster_scripts/04_export_results.pbs
+#==============================================================================
+#PBS -N odp_export
+#PBS -q workq
+#PBS -l nodes=1:ppn=1
+#PBS -l walltime=00:10:00
+#PBS -j oe
+
+set -u
+NAME="${EXPORT_NAME:-verbs_33090}"
+case "$NAME" in
+    ''|*[!A-Za-z0-9_]*) echo "ERROR: EXPORT_NAME '$NAME' must contain only letters, digits and _"; exit 1 ;;
+esac
+BASE="${HOME:?HOME not set}/odp_results"
+SRC="$BASE/$NAME"
+MAX_BYTES=104857600            # refuse archives above 100 MB (results are text, expect a few MB)
+
+echo "===== ODP results export ====="
+echo "job      = ${PBS_JOBID:-<not a PBS job>}"
+echo "host     = $(hostname)"
+echo "id       = $(id)"
+echo "HOME     = $HOME"
+echo "source   = $SRC"
+echo "date     = $(date)"
+if [ ! -d "$SRC" ]; then
+    echo "ERROR: $SRC does not exist. Folders present in $BASE:"
+    ls -l "$BASE" 2>&1
+    exit 1
+fi
+cd "$BASE" || exit 1
+
+echo "----- MANIFEST (bytes sha256 path) -----"
+find "$NAME" -type f ! -path "$NAME/bin/verbs_pingpong" ! -path "$NAME/bin/proto_bench" | sort |
+while IFS= read -r f; do
+    printf '%s %s %s\n' "$(wc -c < "$f" | tr -d ' ')" "$(sha256sum < "$f" | cut -d' ' -f1)" "$f"
+done
+echo "----- END MANIFEST -----"
+echo "file count = $(find "$NAME" -type f ! -path "$NAME/bin/verbs_pingpong" ! -path "$NAME/bin/proto_bench" | wc -l)"
+
+TMP=$(mktemp /tmp/odp_export.XXXXXX) || { echo "ERROR: mktemp failed"; exit 1; }
+trap 'rm -f "$TMP"' EXIT
+if ! tar -czf "$TMP" --exclude="$NAME/bin/verbs_pingpong" --exclude="$NAME/bin/proto_bench" "$NAME"; then
+    echo "ERROR: tar failed"; exit 1
+fi
+BYTES=$(wc -c < "$TMP" | tr -d ' ')
+echo "ARCHIVE_BYTES  $BYTES"
+echo "ARCHIVE_SHA256 $(sha256sum < "$TMP" | cut -d' ' -f1)"
+if [ "$BYTES" -gt "$MAX_BYTES" ]; then
+    echo "ERROR: archive larger than $MAX_BYTES bytes - not printed. Tell the assistant the size."
+    exit 1
+fi
+echo "-----BEGIN ODP EXPORT $NAME-----"
+base64 "$TMP"
+echo "-----END ODP EXPORT $NAME-----"
+echo "===== export finished $(date) ====="

@@ -73,6 +73,8 @@ Absolute values are not comparable (our link ≈ 3× slower, D-024); the meaning
 3. **Why Basic ≈ Pin-down up to 1 MB here but not in the paper** (interpretation): on our ~4 GB/s link the extra CPU copies (memcpy, ≫ 4 GB/s) are hidden behind the transfer of the next chunk; on the paper's ~12 GB/s link the copies become the bottleneck. *Not verified.*
 4. **Ablation design limitation (our mistake, documented):** `-P` disables both the per-message prefetch and the start-up prefetch of the eager bounce buffers. The ablation therefore also shows first-touch faults in the eager range (1 B: 46.3 µs; 2 KB 95.4 µs; 4 KB 122.1 µs) and a bandwidth collapse at 64–128 KB (288 / 175 MB/s, 99 faults at 64 KB), so it does not isolate the per-message prefetch effect cleanly, and it is a single run.
 
+> **Update (follow-up jobs 34029/34030, `FOLLOWUP_34029_34030_RESULTS.md`):** cause 1 is **supported** — with the per-message prefetch removed (start-up prefetch kept), Optimal matches Pin-down from 32 KB to 1 MB (bandwidth ratio 0.999–1.000, latency 1.01–1.19 ×), and one prefetch call measured 0.6–160 µs on already-mapped pages (erratic, not a constant 7 µs). The 1 MB invalidations/faults disappear without prefetch. Cause 2 (kernel invalidations at ≥ 2 MB) remains **plausible but unproven** (NUMA balancing enabled and active; cannot be disabled by us). Causes 3 and the RNR part of 2 remain **untested**. Point 4's confounded ablation has been replaced by the corrected one.
+
 ## 7. Figures
 | Figure | Shows |
 |---|---|

@@ -1,6 +1,6 @@
 # CHATGPT / ASSISTANT HANDOVER — NHPC Implicit-ODP project
 
-_Last updated: 2026-12-01 (after jobs 34026 and 34027). Consolidated context. Main status record: PROJECT_STATE.md; history: PROGRESS_LOG.md; rationale: DECISIONS.md (D-001 … D-025). If this file and PROJECT_STATE.md disagree, PROJECT_STATE.md wins._
+_Last updated: 2026-12-01 (after jobs 34026, 34027 and follow-ups 34029/34030). Consolidated context. Main status record: PROJECT_STATE.md; history: PROGRESS_LOG.md; rationale: DECISIONS.md (D-001 … D-026). If this file and PROJECT_STATE.md disagree, PROJECT_STATE.md wins._
 
 ## 1. Objective and paper
 - Paper: M. Li, X. Lu, H. Subramoni, D. K. Panda, **"Designing Registration Caching Free High-Performance MPI Library with Implicit On-Demand Paging (ODP) of InfiniBand"**, HiPC 2017, pp. 62–71, DOI 10.1109/HiPC.2017.00017. PDF in repo root.
@@ -13,10 +13,10 @@ _Last updated: 2026-12-01 (after jobs 34026 and 34027). Consolidated context. Ma
 - Cluster work area (only permitted project area): `/home/student4/BT2024105/`; repo clone: `/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_` ✅
 - Job results (D-022): `/home/student4/.pbs_route/output/odp_results/<name>_<JOBID>/`; job logs: `/home/student4/.pbs_route/output/student4_<timestamp>.out/.err`.
 - Local result copies (uncommitted, git-ignored): `results/<name>_<JOBID>/`; CSV `analysis/csv/`; scratch figures `analysis/figures/`.
-- Reports (with their own figure copies): `reports/JOB_34026_VERBS_RESULTS.md` + `reports/figures_34026/`; `reports/JOB_34027_PROTOCOL_RESULTS.md` + `reports/figures_34027/`.
+- Reports (with their own figure copies): `reports/JOB_34026_VERBS_RESULTS.md` + `reports/figures_34026/`; `reports/JOB_34027_PROTOCOL_RESULTS.md` + `reports/figures_34027/`; `reports/FOLLOWUP_34029_34030_RESULTS.md` + `reports/figures_followup/`; `reports/FINAL_REPORT_OUTLINE.md`.
 
 ## 3. Git state
-- Branch `master`. Pushed: `eb799bf` (docs after 34026) ← `686c9e3` (D-022 scripts + sanitised audit) ← `b63acac` ← `5303d0f`. Later commits: see PROGRESS_LOG.md.
+- Branch `master`. Pushed: `cdfe74f` (follow-up code, jobs 05/06) ← `400a874` (34026/34027 reports + figures) ← `eb799bf` ← `686c9e3` ← `b63acac` ← `5303d0f`. Later commits: see PROGRESS_LOG.md.
 - Commits use the student's own git identity; **never** add AI/co-author trailers. The student wants to see the exact file list before each commit of reports/figures.
 - Uncommitted on purpose: `cluster_scripts/04_export_results.pbs` (no longer needed), `results/`, `analysis/csv/`, `analysis/figures/` (git-ignored), original `system_audit_output.txt` (cluster only).
 
@@ -48,9 +48,16 @@ _Last updated: 2026-12-01 (after jobs 34026 and 34027). Consolidated context. Ma
   - **Fig. 11 ordering NOT reproduced:** 256 KB latency / Pin-down — Explicit 1.31, Basic 1.02, Optimal 1.38 (paper 1.00 / 1.27 / 0.99); bandwidth 0.86 / 1.00 / 0.85 (paper 1.00 / 0.66 / 1.00). Basic ×9.4 latency at 2 MB, ×3.0 at 4 MB.
   - Evidence: +14 µs/message for prefetching schemes with 0 faults (≈ 7 µs per prefetch call, inferred); ~2–3 k invalidated pages + re-faults at ≥ 1 MB for ODP schemes (cause unverified). Ablation run confounded (D-025).
 
+- **Jobs 34029 (diagnostics) + 34030 (corrected ablation, 3 reps, 9/9 validated)** — see `reports/FOLLOWUP_34029_34030_RESULTS.md`:
+  - compute00: NUMA balancing ON (scanning active every run, ~11–13 k PTE updates), THP always; no page migrations.
+  - one `ibv_exp_prefetch_mr` call: 0.6–160 µs on mapped pages (erratic), 5–198 µs on fresh pages.
+  - Optimal **without per-message prefetch** (our diagnostic modification) ≈ Pin-down 32 KB–1 MB (bw 0.999–1.000×, lat 1.01–1.19×); with prefetch 1.3–2.7× latency. ≥ 2 MB still slower than Pin-down in both variants (~3 000 invalidated pages).
+  - Verdicts (D-026): prefetch cost = main cause 32 KB–1 MB **supported**; NUMA-balancing invalidations ≥ 2 MB **plausible, unproven**; Basic copy-hiding / RNR **untested**.
+
 ## 7. Not yet completed
-- Optional follow-ups to explain Fig. 11 (D-025): read-only diagnostic job (NUMA balancing / THP settings, prefetch call latency), corrected ablation × 3, RNR sweep for Basic/Optimal — need approval.
-- Final report. Fig. 12 (applications) will **not** be reproduced (D-008).
+- Final report (outline in `reports/FINAL_REPORT_OUTLINE.md`).
+- Deferred: experiment (c) RNR sweep for Basic/Optimal at 1–4 MB.
+- Fig. 12 (applications) will **not** be reproduced (D-008).
 
 ## 8. Known problems / limitations
 - Implicit ODP: accepted + functional (page-fault counters) but not advertised by the device (D-020/D-024).
@@ -61,12 +68,12 @@ _Last updated: 2026-12-01 (after jobs 34026 and 34027). Consolidated context. Ma
 D-005 standalone strategy · D-006 arena substitute · D-007 parameters (eager 16 KB, chunk 16 KB, credits 256+128, OSU iterations) · D-008 no applications · D-012/D-017 pbsdsh only, by index · D-015 POSIX scripts · D-016/D-022 results outside the repo, in the wrapper output area · D-018 jobs run as student3 · D-020/D-024 interpretation rules · D-021 directory rule · D-023 sanitised audit.
 
 ## 10. Current phase
-**Phase F → G:** verbs-level (34026) and protocol-level (34027) benchmarks done and analysed; deciding on optional explanatory follow-ups, then final report.
+**Phase G (final analysis):** all planned experiments done and analysed; final report outline ready.
 
 ## 11. Exact next steps
-1. Student confirms the commit list (two reports + their figures + docs + `analysis/plot.py`) → commit and push.
-2. Student decides on the D-025 follow-ups (each a separate approval).
-3. Final report (reproduced / not reproduced / differences / limitations).
+1. Student confirms the commit list (follow-up report + figures, `analysis/plot_followup.py`, outline, 4 MD files) → commit and push.
+2. Write the final report from `reports/FINAL_REPORT_OUTLINE.md` (numbers only from the job reports).
+3. Optional, deferred: experiment (c).
 
 ## 12. PBS jobs and logs
 | Job | Script | Outcome |
@@ -78,9 +85,12 @@ D-005 standalone strategy · D-006 arena substitute · D-007 parameters (eager 1
 | 33090 | 02 | completed; log `…/output/student4_20261128_071248_528175897.out`; per-run files inaccessible (student3 home) |
 | **34026** | 02 | **completed + analysed**; log `…/output/student4_20261201_212155_807324595.out`; results `…/output/odp_results/verbs_34026/` |
 | **34027** | 03 | **completed + analysed**; log `…/output/student4_20261201_213334_629711408.out`; results `…/output/odp_results/mpi_34027/` |
+| **34029** | 05 | **completed + analysed** (kernel settings, prefetch timing); log `…/output/student4_20261201_221154_529585924.out`; results `…/output/odp_results/diag_34029/` |
+| **34030** | 06 | **completed + analysed** (corrected ablation); log `…/output/student4_20261201_221154_834082890.out`; results `…/output/odp_results/ablation_34030/` |
 
 ## 13. Do NOT repeat
-- Do not re-run job 02 (34026) or job 03 (34027) as they are — both complete and analysed; only changed/corrected experiments are worth new jobs.
+- Do not re-run jobs 02 (34026), 03 (34027), 05 (34029) or 06 (34030) as they are — all complete and analysed; only changed experiments (e.g. deferred experiment (c)) are worth new jobs.
+- Never change kernel settings (NUMA balancing, THP) to test hypotheses — not allowed on the shared cluster.
 - Do not use `qsub -v`, `pbsdsh -h`, bash-only syntax in job scripts, SSH between nodes, `ssh student3@localhost`, chmod/chown/sudo, writes into the repo or into `/home/student3` from jobs.
 - Do not claim full reproduction or call the accepted implicit registration "vendor-supported implicit ODP".
 - Do not commit raw results/figures without the student's approval.
