@@ -8,6 +8,9 @@
 #   explicit  MV2_ODP_MODE=explicit MV2_RNDV_PROTOCOL=RPUT  (Explicit-ODP: ODP-registered user buffers via the cache)
 #   basic     MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=R3    (Implicit-ODP-Basic: one implicit key, no cache,
 #                                                            packetized send/recv rendezvous)
+#   optimal   MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=RPUT MV2_ODP_ZSR=1
+#                                                           (Implicit-ODP-Optimal: zero-copy send/recv
+#                                                            rendezvous on a 2nd QP + prefetch)
 # all with MV2_USE_RDMA_FAST_PATH=0 (eager via send/recv in every scheme, as in the paper)
 # and MV2_ODP_STATS=1 (per-process registration/pinning counters at exit).
 #   1. mpi_odp_check   : data correctness 1 B - 4 MB (fresh buffers, windows, unexpected msgs)
@@ -70,11 +73,12 @@ run() {   # run <tag> <env...> -- <program and args>
 }
 
 COMMON="MV2_USE_RDMA_FAST_PATH=0 MV2_ODP_STATS=1 MV2_SHOW_ENV_INFO=0"
-for scheme in pin explicit basic; do
+for scheme in pin explicit basic optimal; do
     case $scheme in
         pin)      ENV="MV2_ODP_MODE=pin MV2_RNDV_PROTOCOL=RPUT" ;;
         explicit) ENV="MV2_ODP_MODE=explicit MV2_RNDV_PROTOCOL=RPUT" ;;
         basic)    ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=R3" ;;
+        optimal)  ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=RPUT MV2_ODP_ZSR=1" ;;
     esac
     # shellcheck disable=SC2086
     run "check_$scheme"   $COMMON $ENV -- "$OUT/bin/mpi_odp_check"
