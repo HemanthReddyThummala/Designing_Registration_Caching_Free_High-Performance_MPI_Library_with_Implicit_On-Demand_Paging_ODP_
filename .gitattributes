@@ -8,3 +8,4 @@
 *.md   text eol=lf
 *.pdf  binary
 *.png  binary
+*.patch text eol=lf

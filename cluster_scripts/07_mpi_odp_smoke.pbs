@@ -1,0 +1,88 @@
+#!/bin/bash
+#==============================================================================
+# 07_mpi_odp_smoke.pbs - first MPI-level test of the ODP-patched MVAPICH2
+#                        (2 nodes x 1 rank, ~3 min)
+#
+# For each scheme (MVAPICH2 runtime settings):
+#   pin       MV2_ODP_MODE=pin      MV2_RNDV_PROTOCOL=RPUT  (Pin-down: pinned + reg. cache + RDMA write)
+#   explicit  MV2_ODP_MODE=explicit MV2_RNDV_PROTOCOL=RPUT  (Explicit-ODP: ODP-registered user buffers via the cache)
+#   basic     MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=R3    (Implicit-ODP-Basic: one implicit key, no cache,
+#                                                            packetized send/recv rendezvous)
+# all with MV2_USE_RDMA_FAST_PATH=0 (eager via send/recv in every scheme, as in the paper)
+# and MV2_ODP_STATS=1 (per-process registration/pinning counters at exit).
+#   1. mpi_odp_check   : data correctness 1 B - 4 MB (fresh buffers, windows, unexpected msgs)
+#   2. osu_latency     : quick (-i 100 -x 10)
+#   3. osu_bw          : quick (-i 20 -x 2)
+# Processes are started by MVAPICH2's mpiexec through the PBS TM interface
+# (-launcher pbs), i.e. by PBS itself - no ssh.
+#
+# Submit from the repository root with student4's qsub wrapper:
+#     qsub cluster_scripts/07_mpi_odp_smoke.pbs
+# Results: /home/student4/.pbs_route/output/odp_results/mpismoke_<JOBID>/ (D-022)
+#==============================================================================
+#PBS -N odp_mpismoke
+#PBS -q workq
+#PBS -l nodes=2:ppn=20
+#PBS -l walltime=00:20:00
+#PBS -j oe
+
+set -u
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+MPI=/home/student4/BT2024105/mpi_work/install
+REPO_ROOT=""
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    if [ -n "$cand" ] && [ -f "$cand/cluster_scripts/lib_pair.sh" ] && [ -d "$cand/mpi" ]; then
+        REPO_ROOT=$(cd "$cand" && pwd -P); break
+    fi
+done
+[ -n "$REPO_ROOT" ] || { echo "ERROR: repository not found"; exit 1; }
+cd "$REPO_ROOT" || exit 1
+echo "===== job start $(date) on $(hostname); id=$(id -un); repo=$REPO_ROOT"
+. "$REPO_ROOT/cluster_scripts/lib_pair.sh" || exit 1
+results_init mpismoke || exit 1
+start_job_log
+echo "nodes: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ')"
+
+[ -x "$MPI/bin/mpiexec" ] || { echo "STOPPING: $MPI/bin/mpiexec not found (build not finished?)"; exit 1; }
+export PATH="$MPI/bin:$PATH"
+export LD_LIBRARY_PATH="$MPI/lib:${LD_LIBRARY_PATH:-}"
+echo "===== MPI: $(mpichversion 2>/dev/null | head -1)"
+mpiexec -info 2>&1 | grep -i -E "Launchers available|Resource management" | tee "$OUT/hydra_info.txt"
+if ! grep -q -w pbs "$OUT/hydra_info.txt"; then
+    echo "STOPPING: hydra was built without the PBS launcher - would need ssh."; exit 1
+fi
+
+mkdir -p "$OUT/bin"
+mpicc -O2 -std=gnu99 -o "$OUT/bin/mpi_odp_check" mpi/tests/mpi_odp_check.c || { echo "STOPPING: compile failed"; exit 1; }
+OSU="$MPI/libexec/osu-micro-benchmarks/mpi/pt2pt"
+ls "$OSU/osu_latency" "$OSU/osu_bw" || { echo "STOPPING: OSU benchmarks not installed"; exit 1; }
+
+run() {   # run <tag> <env...> -- <program and args>
+    _tag=$1; shift
+    _envs=""
+    while [ "$1" != "--" ]; do _envs="$_envs -genv ${1%%=*} ${1#*=}"; shift; done
+    shift
+    echo "[$(date +%T)] $_tag : $_envs $*"
+    # shellcheck disable=SC2086
+    timeout 300 mpiexec -launcher pbs -n 2 -ppn 1 $_envs "$@" > "$OUT/$_tag.txt" 2>&1
+    echo "   exit=$?  $(grep -h -E '^MPI_ODP_CHECK errors' "$OUT/$_tag.txt")"
+    grep -h "^MV2_ODP_STATS" "$OUT/$_tag.txt" | sed 's/^/   /'
+}
+
+COMMON="MV2_USE_RDMA_FAST_PATH=0 MV2_ODP_STATS=1 MV2_SHOW_ENV_INFO=0"
+for scheme in pin explicit basic; do
+    case $scheme in
+        pin)      ENV="MV2_ODP_MODE=pin MV2_RNDV_PROTOCOL=RPUT" ;;
+        explicit) ENV="MV2_ODP_MODE=explicit MV2_RNDV_PROTOCOL=RPUT" ;;
+        basic)    ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=R3" ;;
+    esac
+    # shellcheck disable=SC2086
+    run "check_$scheme"   $COMMON $ENV -- "$OUT/bin/mpi_odp_check"
+    # shellcheck disable=SC2086
+    run "latency_$scheme" $COMMON $ENV -- "$OSU/osu_latency" -m 1:4194304 -i 100 -x 10
+    # shellcheck disable=SC2086
+    run "bw_$scheme"      $COMMON $ENV -- "$OSU/osu_bw" -m 1:4194304 -i 20 -x 2
+done
+
+echo "===== DONE $(date) ====="
+echo "Results folder: $OUT"
