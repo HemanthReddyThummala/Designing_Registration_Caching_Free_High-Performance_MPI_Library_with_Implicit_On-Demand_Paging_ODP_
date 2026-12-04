@@ -40,6 +40,17 @@ rm -rf "$VER"
 tar -xzf "$VER.tar.gz"
 cd "$VER/NPB3.4-MPI"
 
+# Compatibility fix (documented in DECISIONS D-030): the cluster's gfortran 4.8.5
+# has no intrinsic module ieee_arithmetic (gfortran >= 5). NPB uses it ONLY for
+# ieee_is_nan() in the result verification. We drop the `use` line and replace
+# ieee_is_nan(x) by the equivalent IEEE test (x /= x) (true only for NaN; valid
+# because we compile without -ffast-math). Computation kernels are unchanged.
+for f in CG/cg.f90 FT/ft.f90 MG/mg.f90 EP/verify.f90 LU/verify.f90 SP/verify.f90 BT/verify.f90; do
+    sed -i -E -e '/use, intrinsic :: ieee_arithmetic/d' \
+        -e 's/ieee_is_nan\(([A-Za-z_]+(\([A-Za-z]+\))?)\)/(\1 \/= \1)/g' "$f"
+done
+if grep -rn -i ieee_ --include=*.f90 . ; then echo "ERROR: ieee_ references left"; exit 1; fi
+
 cat > config/make.def <<EOF
 MPIFC = $MPI/bin/mpif90
 FLINK = \$(MPIFC)
