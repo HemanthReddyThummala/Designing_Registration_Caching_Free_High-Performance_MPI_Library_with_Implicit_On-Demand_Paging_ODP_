@@ -1,0 +1,69 @@
+#!/bin/bash
+#==============================================================================
+# 17_graph500_diag.pbs - why did graph500_reference_bfs hang in job 35264 (no
+#     output at all, even Pin-down at SCALE 20, 20-min timeouts)? Small runs
+#     (SCALE 16) with 2 ranks on one node, 4 ranks on 2 nodes and 32 ranks;
+#     Pin-down with our settings and with MVAPICH2 defaults. A run still alive
+#     after 60 s gets the stacks of its local ranks (pstack, read-only).
+#     ~10 min, 2 whole nodes. No core files (MV2_DEBUG_CORESIZE=0, ulimit).
+# Submit from the repository root:  qsub cluster_scripts/17_graph500_diag.pbs
+# Results: /home/student4/.pbs_route/output/odp_results/g500diag_<JOBID>/ (D-022)
+#==============================================================================
+#PBS -N odp_g500diag
+#PBS -q workq
+#PBS -l select=2:ncpus=20:mpiprocs=20
+#PBS -l place=scatter:excl
+#PBS -l walltime=00:20:00
+#PBS -j oe
+
+set -u
+ulimit -c 0 2>/dev/null
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+MPI=/home/student4/BT2024105/mpi_work/install
+G500=/home/student4/BT2024105/mpi_work/graph500/bin/graph500_reference_bfs
+REPO_ROOT=""
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    if [ -n "$cand" ] && [ -f "$cand/cluster_scripts/lib_pair.sh" ] && [ -d "$cand/mpi" ]; then
+        REPO_ROOT=$(cd "$cand" && pwd -P); break
+    fi
+done
+[ -n "$REPO_ROOT" ] || { echo "ERROR: repository not found"; exit 1; }
+cd "$REPO_ROOT" || exit 1
+echo "===== job start $(date) on $(hostname); id=$(id -un); repo=$REPO_ROOT"
+. "$REPO_ROOT/cluster_scripts/lib_pair.sh" || exit 1
+results_init g500diag || exit 1
+start_job_log
+echo "nodes: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ')"
+node_sharing_check
+export PATH="$MPI/bin:$PATH"
+export LD_LIBRARY_PATH="$MPI/lib:${LD_LIBRARY_PATH:-}"
+ldd "$G500" | grep -i mpi | tee "$OUT/ldd.txt"
+
+OURS="-genv MV2_DEBUG_CORESIZE 0 -genv MV2_USE_RDMA_FAST_PATH 0 -genv MV2_USE_SRQ 0 -genv MV2_ODP_STATS 1 -genv MV2_USE_RDMA_CM 0 -genv MV2_USE_ZCOPY_BCAST 0 -genv MV2_USE_ZCOPY_REDUCE 0 -genv MV2_SUPPRESS_JOB_STARTUP_PERFORMANCE_WARNING 1 -genv MV2_IBA_EAGER_THRESHOLD 16384 -genv MV2_VBUF_TOTAL_SIZE 16384 -genv MV2_ODP_MODE pin -genv MV2_RNDV_PROTOCOL RPUT"
+DEFS="-genv MV2_DEBUG_CORESIZE 0 -genv MV2_ODP_MODE pin"
+
+g500() {   # g500 <tag> <np> <ppn> <envs>
+    _t=$1; _np=$2; _ppn=$3; _e=$4
+    echo "[$(date +%T)] $_t  np=$_np ppn=$_ppn"
+    # shellcheck disable=SC2086
+    VERBOSE=1 timeout 150 mpiexec -launcher pbs -n "$_np" -ppn "$_ppn" $_e -genv VERBOSE 1 "$G500" 16 16 > "$OUT/$_t.txt" 2>&1 &
+    _pid=$!
+    _w=0
+    while kill -0 "$_pid" 2>/dev/null && [ "$_w" -lt 60 ]; do sleep 5; _w=$((_w + 5)); done
+    if kill -0 "$_pid" 2>/dev/null; then
+        echo "   still running after 60 s -> stacks of local ranks"
+        for _p in $(pgrep -u "$(id -u)" -f "graph500_reference_bfs 16 16" | head -4); do
+            echo "=== pid $_p"; timeout 30 pstack "$_p" 2>&1 | head -40
+        done > "$OUT/${_t}_stacks.txt"
+        head -60 "$OUT/${_t}_stacks.txt" | sed 's/^/   /'
+    fi
+    wait "$_pid"; echo "   exit=$?"
+    grep -v "^MV2_ODP_STATS" "$OUT/$_t.txt" | head -12 | sed 's/^/   | /'
+    grep -h -E "harmonic_mean_TEPS|bfs  mean_time|Validation failed" "$OUT/$_t.txt" | sed 's/^/   /'
+}
+g500 np2_1node_ours 2 2 "$OURS"
+g500 np4_2nodes_ours 4 2 "$OURS"
+g500 np4_2nodes_defaults 4 2 "$DEFS"
+g500 np32_2nodes_ours 32 16 "$OURS"
+echo "===== DONE $(date) ====="
+echo "Results folder: $OUT"

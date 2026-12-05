@@ -1,0 +1,19 @@
+#!/bin/bash
+#==============================================================================
+# 98_cleanup_awpsmoke_cores.pbs - one-off: delete the core dumps (4.6 GB) that
+#     the crashed AWP smoke job 35265 wrote into its own results folder. The
+#     files are owned by the job account, so only a job can remove them.
+#     Removes ONLY files named core.<digits> directly inside
+#     odp_results/awpsmoke_35265/awprun_*/ ; prints what it removes. <1 min.
+#==============================================================================
+#PBS -N odp_cleanup
+#PBS -q workq
+#PBS -l select=1:ncpus=1
+#PBS -l walltime=00:05:00
+#PBS -j oe
+D=/home/student4/.pbs_route/output/odp_results/awpsmoke_35265
+[ -d "$D" ] || { echo "no $D"; exit 0; }
+du -sh "$D"
+find "$D" -mindepth 2 -maxdepth 2 -path "$D/awprun_*/core.*" -type f -regex '.*/core\.[0-9]+$' -print -delete
+du -sh "$D"
+echo "CLEANUP DONE"

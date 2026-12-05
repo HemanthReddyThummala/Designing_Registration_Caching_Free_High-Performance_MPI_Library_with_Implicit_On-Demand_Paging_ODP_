@@ -17,6 +17,9 @@
 # MV2_ODP_STATS summed over all processes (pinned MB, registrations, ZSR sends)
 # plus node ODP counters summed over the distinct nodes.
 set -u
+# no core files: a crash of 64 ranks wrote 4.6 GB into the results folder on a
+# 99 %-full /home (job 35265). Local shell + MVAPICH2's own limit for all ranks.
+ulimit -c 0 2>/dev/null
 DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
 MPI=/home/student4/BT2024105/mpi_work/install
 NPB=/home/student4/BT2024105/mpi_work/npb/bin
@@ -54,7 +57,7 @@ echo "KIND=$KIND NP=$NP PPN=$PPN CLASS=${CLASS:-} BMS=$BMS REPS=$REPS EAGER16=${
 
 # EAGER16=1 (default): paper protocol split, eager <= 16 KB (D-032)
 if [ "${EAGER16:-1}" = 1 ]; then _e16=" MV2_IBA_EAGER_THRESHOLD=16384 MV2_VBUF_TOTAL_SIZE=16384"; else _e16=""; fi
-COMMON="MV2_USE_RDMA_FAST_PATH=0 MV2_USE_SRQ=0 MV2_ODP_STATS=1 MV2_SHOW_ENV_INFO=0 MV2_SUPPRESS_JOB_STARTUP_PERFORMANCE_WARNING=1 MV2_USE_RDMA_CM=0 MV2_USE_ZCOPY_BCAST=0 MV2_USE_ZCOPY_REDUCE=0$_e16"
+COMMON="MV2_DEBUG_CORESIZE=0 MV2_USE_RDMA_FAST_PATH=0 MV2_USE_SRQ=0 MV2_ODP_STATS=1 MV2_SHOW_ENV_INFO=0 MV2_SUPPRESS_JOB_STARTUP_PERFORMANCE_WARNING=1 MV2_USE_RDMA_CM=0 MV2_USE_ZCOPY_BCAST=0 MV2_USE_ZCOPY_REDUCE=0$_e16"
 
 variant_env() {   # variant_env <name> -> sets ENV, returns 1 if unknown
     case $1 in
@@ -132,7 +135,13 @@ for rep in $(seq 1 "$REPS"); do
                 # fresh run directory per run; explosive source (xx=yy=zz,
                 # Gaussian moment rate over AWP_NST steps) 5 points from the
                 # CHKP record point (ND, ND, near the surface) -> non-zero record
-                _rd="$OUT/awprun_${bm}_${v}_r$rep"; rm -rf "$_rd"; mkdir -p "$_rd/output_ckp" "$_rd/output_sfc"
+                _rd="$OUT/awprun_${bm}_${v}_r$rep"; rm -rf "$_rd"; mkdir -p "$_rd/output_ckp" "$_rd/output_sfc" "$_rd/input"
+                # every rank reads its mesh file input/media.<rank> even with
+                # MEDIASTART=0 (homogeneous medium, values hard-coded; the file
+                # contents are not used) -> sparse zero files (no disk blocks),
+                # sized generously: 3 floats x (local grid + 16 ghost) points x 2
+                _msz=$(( 3 * 4 * (bm / ${AWP_PX:-8} + 16) * (bm / ${AWP_PY:-8} + 16) * (bm + 16) * 2 ))
+                _r=0; while [ "$_r" -lt "$NP" ]; do truncate -s "$_msz" "$_rd/input/media.$_r"; _r=$((_r + 1)); done
                 awk -v n="${AWP_NST:-50}" 'BEGIN { print 25, 25, 25;
                     for (i = 0; i < n; i++) { a = 1e15 * exp(-((i - 15) / 5) ^ 2); printf "%e %e %e 0 0 0\n", a, a, a } }' > "$_rd/source.txt"
                 _tmax=$(awk -v s="${AWP_STEPS:-100}" 'BEGIN { printf "%.4f", (s - 1) * 0.01 }')
@@ -142,8 +151,9 @@ for rep in $(seq 1 "$REPS"); do
                 npb_run "awp_n${bm}_${v}_r$rep" $COMMON $ENV -- "$AWP" --NX "$bm" --NY "$bm" --NZ "$bm" \
                     --PX "${AWP_PX:-8}" --PY "${AWP_PY:-8}" --TMAX "$_tmax" --DT 0.01 --DH 200 \
                     --NSRC 1 --NST "${AWP_NST:-50}" --READ_STEP "${AWP_NST:-50}" --IFAULT 0 --MEDIASTART 0 \
-                    --NTISKP 1 --WRITE_STEP 10 --INSRC source.txt --OUT output_sfc --CHKFILE output_ckp/CHKP
+                    --NTISKP 1 --WRITE_STEP 10 --INSRC source.txt --INVEL input/media --OUT output_sfc --CHKFILE output_ckp/CHKP
                 eval "AWP_REF_$bm=\$AWP_REF_MD5"
+                rm -rf "$_rd/input"    # sparse placeholders, no longer needed
                 cd "$REPO_ROOT" || exit 1
                 continue
             fi
