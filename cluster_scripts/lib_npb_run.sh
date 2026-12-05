@@ -1,0 +1,96 @@
+# lib_npb_run.sh - shared NPB runner for the ODP-patched MVAPICH2 (sourced by
+# the 1x_npb_*.pbs jobs, POSIX sh). The job sets, before sourcing:
+#   RESULTS_NAME  results folder prefix (odp_results/<name>_<JOBID>)
+#   NP PPN        MPI processes and processes per node
+#   CLASS BMS     NPB class and benchmark list
+#   VARIANTS      variant names <scheme>[_pf<N>][_rnr<N>][_mpl][_mma] (see job 11)
+#   REPS          repetitions per (variant, benchmark)
+# Per run it prints: exit code, NPB time, verification, and the per-process
+# MV2_ODP_STATS summed over all processes (pinned MB, registrations, ZSR sends)
+# plus node ODP counters summed over the distinct nodes.
+set -u
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+MPI=/home/student4/BT2024105/mpi_work/install
+NPB=/home/student4/BT2024105/mpi_work/npb/bin
+REPO_ROOT=""
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    if [ -n "$cand" ] && [ -f "$cand/cluster_scripts/lib_pair.sh" ] && [ -d "$cand/mpi" ]; then
+        REPO_ROOT=$(cd "$cand" && pwd -P); break
+    fi
+done
+[ -n "$REPO_ROOT" ] || { echo "ERROR: repository not found"; exit 1; }
+cd "$REPO_ROOT" || exit 1
+echo "===== job start $(date) on $(hostname); id=$(id -un); repo=$REPO_ROOT"
+. "$REPO_ROOT/cluster_scripts/lib_pair.sh" || exit 1
+results_init "$RESULTS_NAME" || exit 1
+start_job_log
+echo "nodes: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ')"
+[ -x "$MPI/bin/mpiexec" ] || { echo "STOPPING: $MPI/bin/mpiexec not found"; exit 1; }
+[ -d "$NPB" ] || { echo "STOPPING: NPB binaries not found in $NPB"; exit 1; }
+export PATH="$MPI/bin:$PATH"
+export LD_LIBRARY_PATH="$MPI/lib:${LD_LIBRARY_PATH:-}"
+mpiexec -info 2>&1 | grep -i -E "Launchers available" | tee "$OUT/hydra_info.txt"
+grep -q -w pbs "$OUT/hydra_info.txt" || { echo "STOPPING: no PBS launcher"; exit 1; }
+echo "NP=$NP PPN=$PPN CLASS=$CLASS BMS=$BMS REPS=$REPS" | tee "$OUT/variants.txt"
+
+COMMON="MV2_USE_RDMA_FAST_PATH=0 MV2_USE_SRQ=0 MV2_ODP_STATS=1 MV2_SHOW_ENV_INFO=0 MV2_SUPPRESS_JOB_STARTUP_PERFORMANCE_WARNING=1 MV2_USE_RDMA_CM=0 MV2_USE_ZCOPY_BCAST=0 MV2_USE_ZCOPY_REDUCE=0"
+
+variant_env() {   # variant_env <name> -> sets ENV, returns 1 if unknown
+    case $1 in
+        pin*)      ENV="MV2_ODP_MODE=pin MV2_RNDV_PROTOCOL=RPUT" ;;
+        explicit*) ENV="MV2_ODP_MODE=explicit MV2_RNDV_PROTOCOL=RPUT" ;;
+        basic*)    ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=R3" ;;
+        optimal*)  ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=RPUT MV2_ODP_ZSR=1" ;;
+        *) return 1 ;;
+    esac
+    for tok in $(echo "$1" | tr '_' ' '); do
+        case $tok in
+            pf[0-9])   ENV="$ENV MV2_ODP_ZSR_PREFETCH=${tok#pf}" ;;
+            rnr[0-9]*) ENV="$ENV MV2_DEFAULT_MIN_RNR_TIMER=${tok#rnr}" ;;
+            mpl)       ENV="$ENV MV2_ODP_MEMPOLICY=local" ;;
+            mma)       ENV="$ENV MALLOC_MMAP_MAX_=0 MALLOC_TRIM_THRESHOLD_=-1" ;;
+        esac
+    done
+    return 0
+}
+
+npb_run() {   # npb_run <tag> <env...> -- <program>
+    _tag=$1; shift
+    _envs=""
+    while [ "$1" != "--" ]; do _envs="$_envs -genv ${1%%=*} ${1#*=}"; shift; done
+    shift
+    echo "[$(date +%T)] $_tag"
+    # shellcheck disable=SC2086
+    timeout 1200 mpiexec -launcher pbs -n "$NP" -ppn "$PPN" $_envs "$@" > "$OUT/$_tag.txt" 2>&1
+    _rc=$?
+    _ver=FAILED
+    grep -q -E "Verification *= *SUCCESSFUL" "$OUT/$_tag.txt" && _ver=SUCCESSFUL
+    printf '   exit=%s time=%s verification=%s\n' "$_rc" \
+        "$(grep -h 'Time in seconds' "$OUT/$_tag.txt" | awk '{print $NF}')" "$_ver"
+    grep -h "^MV2_ODP_STATS" "$OUT/$_tag.txt" | awk '
+        { for (i = 2; i <= NF; i++) { split($i, a, "=");
+              if (a[1] == "host") h = a[2];
+              if (a[1] == "pinned_bytes_peak") p += a[2];
+              if (a[1] == "vmpin_kb_peak") v += a[2];
+              if (a[1] == "real_registrations") r += a[2];
+              if (a[1] == "zsr_sends") z += a[2];
+              if (a[1] ~ /^node_num_(page_faults|invalidations)$/ && !((h, a[1]) in seen)) { seen[h, a[1]] = 1; c[a[1]] += a[2] } }
+          n++ }
+        END { printf "   procs=%d sum_pinned_MB=%.1f sum_vmpin_MB=%.1f sum_registrations=%d sum_zsr_sends=%d node_faults=%d node_invalidations=%d\n",
+                     n, p / 1048576, v / 1024, r, z, c["node_num_page_faults"], c["node_num_invalidations"] }'
+}
+
+for rep in $(seq 1 "$REPS"); do
+    for v in $VARIANTS; do
+        variant_env "$v" || { echo "unknown variant $v"; continue; }
+        echo "== $v : $ENV" >> "$OUT/variants.txt"
+        for bm in $BMS; do
+            x="$NPB/$bm.$CLASS.x"
+            [ -x "$x" ] || { echo "   missing $x"; continue; }
+            # shellcheck disable=SC2086
+            npb_run "${bm}_${CLASS}_${v}_r$rep" $COMMON $ENV -- "$x"
+        done
+    done
+done
+echo "===== DONE $(date) ====="
+echo "Results folder: $OUT"

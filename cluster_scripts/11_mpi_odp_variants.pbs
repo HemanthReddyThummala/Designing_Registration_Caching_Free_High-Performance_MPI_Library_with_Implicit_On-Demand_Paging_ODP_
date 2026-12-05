@@ -9,6 +9,9 @@
 #   rnrN    MV2_DEFAULT_MIN_RNR_TIMER=N (default 12 = 0.64 ms; 1 = 0.01 ms)
 #   mpl     MV2_ODP_MEMPOLICY=local (explicit local memory policy: the kernel's
 #           NUMA balancing then skips the process; per-process, no system change)
+#   mma     MALLOC_MMAP_MAX_=0 MALLOC_TRIM_THRESHOLD_=-1 (standard malloc
+#           settings, read by MVAPICH2's allocator: freed memory is kept in the
+#           process instead of munmap'ed, so frees do not invalidate ODP pages)
 # Per variant: mpi_odp_check, osu_latency x2, osu_bw x2, mpi_first_iter.
 # This run (job 11a): does the local memory policy remove the ODP invalidations
 # and page faults seen in job 09 (35253), and with them the remaining gap?
@@ -19,7 +22,7 @@
 #PBS -N odp_mpivar
 #PBS -q workq
 #PBS -l nodes=2:ppn=20
-#PBS -l walltime=00:40:00
+#PBS -l walltime=00:45:00
 #PBS -j oe
 
 set -u
@@ -67,7 +70,7 @@ run() {   # run <tag> <env...> -- <program and args>
 }
 
 COMMON="MV2_USE_RDMA_FAST_PATH=0 MV2_USE_SRQ=0 MV2_ODP_STATS=1 MV2_SHOW_ENV_INFO=0 MV2_ENABLE_AFFINITY=0 MV2_SUPPRESS_JOB_STARTUP_PERFORMANCE_WARNING=1 MV2_USE_RDMA_CM=0 MV2_USE_ZCOPY_BCAST=0 MV2_USE_ZCOPY_REDUCE=0"
-VARIANTS="pin_rnr12 pin_rnr12_mpl explicit_rnr1_mpl basic_rnr12_mpl basic_rnr1_mpl           optimal_rnr12_mpl optimal_rnr1_mpl optimal_pf3_rnr1_mpl optimal_pf0_rnr1_mpl"
+VARIANTS="pin_rnr12 pin_rnr12_mpl explicit_rnr1_mpl basic_rnr12_mpl basic_rnr1_mpl           optimal_rnr12_mpl optimal_rnr1_mpl optimal_pf3_rnr1_mpl optimal_pf3_rnr1_mpl_mma           optimal_pf0_rnr1_mpl"
 echo "variants: $VARIANTS" | tee "$OUT/variants.txt"
 for v in $VARIANTS; do
     case $v in
@@ -82,6 +85,7 @@ for v in $VARIANTS; do
             pf[0-9])   ENV="$ENV MV2_ODP_ZSR_PREFETCH=${tok#pf}" ;;
             rnr[0-9]*) ENV="$ENV MV2_DEFAULT_MIN_RNR_TIMER=${tok#rnr}" ;;
             mpl)       ENV="$ENV MV2_ODP_MEMPOLICY=local" ;;
+            mma)       ENV="$ENV MALLOC_MMAP_MAX_=0 MALLOC_TRIM_THRESHOLD_=-1" ;;
         esac
     done
     echo "== $v : $ENV" >> "$OUT/variants.txt"
