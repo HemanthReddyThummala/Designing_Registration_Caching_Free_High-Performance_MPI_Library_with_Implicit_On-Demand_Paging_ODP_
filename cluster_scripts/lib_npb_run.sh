@@ -8,6 +8,11 @@
 #   KIND          npb (default) or graph500: then BMS is a list of SCALEs and
 #                 the program is graph500_reference_bfs SCALE ${EDGEFACTOR:-16}
 #                 (official Graph500 3.0.0 BFS with its built-in validation)
+#                 or awp: BMS is a list of grid sizes N (N x N x N points,
+#                 PX x PY = AWP_PX x AWP_PY ranks, AWP_STEPS time steps) of
+#                 AWP-ODC-OS (CPU) with one explosive point source. Correctness:
+#                 the per-step velocity record (CHKP) must be byte-identical to
+#                 the one of the first variant (the code is deterministic).
 # Per run it prints: exit code, NPB time, verification, and the per-process
 # MV2_ODP_STATS summed over all processes (pinned MB, registrations, ZSR sends)
 # plus node ODP counters summed over the distinct nodes.
@@ -16,6 +21,7 @@ DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-P
 MPI=/home/student4/BT2024105/mpi_work/install
 NPB=/home/student4/BT2024105/mpi_work/npb/bin
 G500=/home/student4/BT2024105/mpi_work/graph500/bin/graph500_reference_bfs
+AWP=/home/student4/BT2024105/mpi_work/awp/bin/pmcl3d
 KIND=${KIND:-npb}
 REPO_ROOT=""
 for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
@@ -34,6 +40,9 @@ node_sharing_check
 [ -x "$MPI/bin/mpiexec" ] || { echo "STOPPING: $MPI/bin/mpiexec not found"; exit 1; }
 if [ "$KIND" = graph500 ]; then
     [ -x "$G500" ] || { echo "STOPPING: $G500 not found"; exit 1; }
+elif [ "$KIND" = awp ]; then
+    [ -x "$AWP" ] || { echo "STOPPING: $AWP not found"; exit 1; }
+    export OMP_NUM_THREADS=1
 else
     [ -d "$NPB" ] || { echo "STOPPING: NPB binaries not found in $NPB"; exit 1; }
 fi
@@ -77,7 +86,18 @@ npb_run() {   # npb_run <tag> <env...> -- <program>
     timeout 1200 mpiexec -launcher pbs -n "$NP" -ppn "$PPN" $_envs "$@" > "$OUT/$_tag.txt" 2>&1
     _rc=$?
     _ver=FAILED
-    if [ "$KIND" = graph500 ]; then
+    if [ "$KIND" = awp ]; then
+        # CHKP (written by rank 0 into the run directory = current directory)
+        _md5=$(md5sum output_ckp/CHKP 2>/dev/null | cut -c1-32)
+        cp output_ckp/CHKP "$OUT/$_tag.chkp" 2>/dev/null
+        _nz=$(awk -F'\t' 'NF >= 4 && ($2 + 0 != 0 || $3 + 0 != 0 || $4 + 0 != 0) { n++ } END { print n + 0 }' output_ckp/CHKP 2>/dev/null)
+        [ -n "${AWP_REF_MD5:-}" ] || AWP_REF_MD5=$_md5
+        [ "$_rc" = 0 ] && [ -n "$_md5" ] && [ "${_nz:-0}" -gt 0 ] && [ "$_md5" = "$AWP_REF_MD5" ] && _ver=SUCCESSFUL
+        printf '   exit=%s time_per_step=%s mpi_time_per_step=%s chkp_md5=%s ref_md5=%s nonzero_steps=%s verification=%s\n' "$_rc" \
+            "$(grep -h 'Final time per timestep' "$OUT/$_tag.txt" | sed 's/.*timestep: *\([^;]*\);.*/\1/')" \
+            "$(grep -h 'Final time per timestep' "$OUT/$_tag.txt" | sed 's/.*MPI time: *//')" \
+            "$_md5" "$AWP_REF_MD5" "$_nz" "$_ver"
+    elif [ "$KIND" = graph500 ]; then
         # official validation runs after every BFS; results are printed only
         # if all BFS roots validated ("No results printed for invalid run")
         grep -q "harmonic_mean_TEPS" "$OUT/$_tag.txt" && ! grep -q -E "Validation failed|No results printed" "$OUT/$_tag.txt" && _ver=SUCCESSFUL
@@ -108,6 +128,25 @@ for rep in $(seq 1 "$REPS"); do
         variant_env "$v" || { echo "unknown variant $v"; continue; }
         echo "== $v : $ENV" >> "$OUT/variants.txt"
         for bm in $BMS; do
+            if [ "$KIND" = awp ]; then
+                # fresh run directory per run; explosive source (xx=yy=zz,
+                # Gaussian moment rate over AWP_NST steps) 5 points from the
+                # CHKP record point (ND, ND, near the surface) -> non-zero record
+                _rd="$OUT/awprun_${bm}_${v}_r$rep"; rm -rf "$_rd"; mkdir -p "$_rd/output_ckp" "$_rd/output_sfc"
+                awk -v n="${AWP_NST:-50}" 'BEGIN { print 25, 25, 25;
+                    for (i = 0; i < n; i++) { a = 1e15 * exp(-((i - 15) / 5) ^ 2); printf "%e %e %e 0 0 0\n", a, a, a } }' > "$_rd/source.txt"
+                _tmax=$(awk -v s="${AWP_STEPS:-100}" 'BEGIN { printf "%.4f", (s - 1) * 0.01 }')
+                eval "AWP_REF_MD5=\${AWP_REF_$bm:-}"
+                cd "$_rd" || exit 1
+                # shellcheck disable=SC2086
+                npb_run "awp_n${bm}_${v}_r$rep" $COMMON $ENV -- "$AWP" --NX "$bm" --NY "$bm" --NZ "$bm" \
+                    --PX "${AWP_PX:-8}" --PY "${AWP_PY:-8}" --TMAX "$_tmax" --DT 0.01 --DH 200 \
+                    --NSRC 1 --NST "${AWP_NST:-50}" --READ_STEP "${AWP_NST:-50}" --IFAULT 0 --MEDIASTART 0 \
+                    --NTISKP 1 --WRITE_STEP 10 --INSRC source.txt --OUT output_sfc --CHKFILE output_ckp/CHKP
+                eval "AWP_REF_$bm=\$AWP_REF_MD5"
+                cd "$REPO_ROOT" || exit 1
+                continue
+            fi
             if [ "$KIND" = graph500 ]; then
                 # shellcheck disable=SC2086
                 npb_run "g500_s${bm}_e${EDGEFACTOR:-16}_${v}_r$rep" $COMMON $ENV -- "$G500" "$bm" "${EDGEFACTOR:-16}"
