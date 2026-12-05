@@ -9,7 +9,8 @@
 #==============================================================================
 #PBS -N odp_zsrdiag
 #PBS -q workq
-#PBS -l nodes=2:ppn=40
+#PBS -l select=2:ncpus=20:mpiprocs=20
+#PBS -l place=scatter:excl
 #PBS -l walltime=00:15:00
 #PBS -j oe
 

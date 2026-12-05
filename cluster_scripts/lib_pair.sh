@@ -232,7 +232,7 @@ start_job_log() {
 
 # node_sharing_check: print, for every node of this job, the PBS jobs running on
 # it (read-only pbsnodes query). Our measurement jobs request whole nodes
-# (ppn=40 = all PBS cpus) so nothing else should appear; if another job id
+# (place=scatter:excl; ppn=40 is impossible on the 20-cpu nodes, D-031) so nothing else should appear; if another job id
 # shows up, the timings of this job are not trustworthy (see D-031).
 node_sharing_check() {
     _me=${PBS_JOBID:-none}

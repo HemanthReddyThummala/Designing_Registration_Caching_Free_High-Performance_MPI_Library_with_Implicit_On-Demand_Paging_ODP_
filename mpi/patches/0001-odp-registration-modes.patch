@@ -52,10 +52,10 @@ index fdbe416..a8dab33 100644
      lock_dreg();
  #endif /* !defined(DISABLE_PTMALLOC) */
 diff --git a/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c b/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
-index 3a18426..787ffd8 100644
+index 3a18426..0f512ad 100644
 --- a/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
 +++ b/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
-@@ -27,9 +27,577 @@ do {                                                          \
+@@ -27,9 +27,629 @@ do {                                                          \
  
  extern int g_atomics_support;
  
@@ -388,9 +388,16 @@ index 3a18426..787ffd8 100644
 + *    receive buffer on that QP (implicit key) + prefetch;
 + *  - sender, on CTS (rput push): prefetch + ONE IB SEND from the user buffer on
 + *    that QP instead of RDMA writes;
-+ *  - when the send completes (data is placed at the receiver - RC ack), the
-+ *    normal MVAPICH2 RPUT FIN is sent, so request completion on both sides
-+ *    uses the unchanged MVAPICH2 code.
++ *  - completion, MV2_ODP_ZSR_FIN=0 (default, paper Fig. 10b: no FIN message):
++ *    the receiver completes its MPI recv when the IB RECV completion arrives
++ *    ("once the entire message has been received into the receive buffer, the
++ *    posted MPI recv is completed"); the sender completes its MPI send when
++ *    the IB SEND completion arrives (RC ack = data placed at the receiver).
++ *    Both run the normal MVAPICH2 completion code (rput_finish / FIN-send
++ *    completion) locally, without a packet on the wire.
++ *  - MV2_ODP_ZSR_FIN=1 (variant "fin", our first version): after the IB SEND
++ *    completes the sender sends MVAPICH2's RPUT FIN packet, and both sides
++ *    complete exactly as in the unmodified RPUT protocol (one extra message).
 + *  MV2_ODP_ZSR_PREFETCH=0|1|2|3 (default 1 = paper): see mv2_zsr_prefetch_at().
 + *===========================================================================*/
 +#include "upmi.h"
@@ -410,6 +417,10 @@ index 3a18426..787ffd8 100644
 + * This keeps the FIN after the data and never sends it twice. */
 +static mv2_zsr_pending_t *mv2_zsr_inflight = NULL;
 +static int mv2_zsr_in_progress = 0;
++static int mv2_zsr_fin = 0;                    /* MV2_ODP_ZSR_FIN */
++typedef struct mv2_zsr_rpost {                 /* wr_id of a posted ZSR recv */
++    MPI_Request handle; MPIDI_VC_t *vc;
++} mv2_zsr_rpost_t;
 +
 +static int mv2_zsr_find_port(struct ibv_context *ctx, struct ibv_port_attr *pa)
 +{
@@ -439,6 +450,7 @@ index 3a18426..787ffd8 100644
 +    }
 +    if ((v = getenv("MV2_ODP_ZSR_PREFETCH")) != NULL) mv2_zsr_prefetch = atoi(v);
 +    if (mv2_zsr_prefetch < 0 || mv2_zsr_prefetch > 3) mv2_zsr_prefetch = 1;
++    if ((v = getenv("MV2_ODP_ZSR_FIN")) != NULL) mv2_zsr_fin = atoi(v) ? 1 : 0;
 +    ctx = mv2_MPIDI_CH3I_RDMA_Process.nic_context[0];
 +    pd = mv2_MPIDI_CH3I_RDMA_Process.ptag[0];
 +    port = mv2_zsr_find_port(ctx, &pa);
@@ -502,22 +514,30 @@ index 3a18426..787ffd8 100644
 +    if (UPMI_BARRIER() != UPMI_SUCCESS) return -1;   /* every peer is RTR before use */
 +    mv2_zsr_enabled = 1;
 +    if (pg_rank == 0)
-+        fprintf(stderr, "MV2_ODP: ZSR (Implicit-ODP-Optimal) enabled, port %d, prefetch %d\n",
-+                port, mv2_zsr_prefetch);
++        fprintf(stderr, "MV2_ODP: ZSR (Implicit-ODP-Optimal) enabled, port %d, prefetch %d, "
++                "completion %s\n", port, mv2_zsr_prefetch,
++                mv2_zsr_fin ? "FIN message (variant)" : "local, no FIN (paper)");
 +    return 0;
 +}
 +
 +/* receiver, while preparing the CTS: post the user buffer on the ZSR QP */
-+int mv2_zsr_post_recv(int peer, void *buf, size_t len)
++int mv2_zsr_post_recv(MPIDI_VC_t *vc, MPID_Request *rreq)
 +{
 +    struct ibv_sge s;
 +    struct ibv_recv_wr wr, *bad;
 +    struct ibv_mr *mr;
++    mv2_zsr_rpost_t *rp;
++    int peer = vc->pg_rank;
++    void *buf = rreq->mrail.rndv_buf;
++    size_t len = rreq->mrail.rndv_buf_sz;
 +    if (!mv2_zsr_enabled || !mv2_zsr_qp || !mv2_zsr_qp[peer] || len == 0) return 0;
 +    mr = mv2_odp_implicit_mr(mv2_MPIDI_CH3I_RDMA_Process.ptag[0], 0);
 +    s.addr = (uintptr_t) buf; s.length = (uint32_t) len; s.lkey = mr->lkey;
++    rp = malloc(sizeof(*rp));
++    if (!rp) ibv_error_abort(GEN_EXIT_ERR, "ZSR: malloc failed");
++    rp->handle = rreq->handle; rp->vc = vc;
 +    memset(&wr, 0, sizeof(wr));
-+    wr.wr_id = 1; wr.sg_list = &s; wr.num_sge = 1;
++    wr.wr_id = (uint64_t)(uintptr_t) rp; wr.sg_list = &s; wr.num_sge = 1;
 +    mv2_zsr_prefetch_at(mr, buf, len);
 +    if (ibv_post_recv(mv2_zsr_qp[peer], &wr, &bad))
 +        ibv_error_abort(IBV_RETURN_ERR, "ZSR: ibv_post_recv failed");
@@ -538,12 +558,32 @@ index 3a18426..787ffd8 100644
 +    for (pp = &mv2_zsr_inflight; *pp; pp = &(*pp)->next) {   /* repeated push */
 +        p = *pp;
 +        if (p->sreq != sreq) continue;
-+        if (p->done) {                       /* data landed: FIN now, exactly once */
++        if (p->done) {                       /* data landed */
 +            *pp = p->next;
-+            for (rail = 0; rail < rdma_num_rails; rail++)
-+                MRAILI_RDMA_Put_finish(vc, sreq, rail);
-+            sreq->mrail.nearly_complete = 1;
 +            free(p);
++            sreq->mrail.nearly_complete = 1;
++            if (mv2_zsr_fin) {               /* variant: FIN now, exactly once */
++                for (rail = 0; rail < rdma_num_rails; rail++)
++                    MRAILI_RDMA_Put_finish(vc, sreq, rail);
++            } else {
++                /* paper: complete the send locally. Same steps as the FIN-send
++                 * completion handler (ibv_send.c, RPUT_FINISH). The flow list
++                 * still holds its own reference, released by RENDEZVOUS_DONE
++                 * right after this push returns, so sreq stays valid. */
++                int complete = 0;
++                sreq->mrail.local_complete = UINT32_MAX;
++                if (MPIDI_CH3I_MRAIL_Finish_request(sreq)) {
++                    if (sreq->mrail.d_entry != NULL) {
++                        dreg_unregister(sreq->mrail.d_entry);
++                        sreq->mrail.d_entry = NULL;
++                    }
++                    MPIDI_CH3I_MRAIL_FREE_RNDV_BUFFER(sreq);
++                    sreq->mrail.d_entry = NULL;
++                    MPIDI_CH3U_Handle_send_req(vc, sreq, &complete);
++                    if (complete != TRUE)
++                        ibv_error_abort(IBV_STATUS_ERR, "ZSR: incomplete send request");
++                }
++            }
 +        } else {
 +            sreq->mrail.nearly_complete = 0; /* still on the wire */
 +        }
@@ -599,7 +639,19 @@ index 3a18426..787ffd8 100644
 +             * the next push of this request (see mv2_zsr_try_send) */
 +            ((mv2_zsr_pending_t *)(uintptr_t) wc[i].wr_id)->done = 1;
 +        } else {
-+            ++mv2_zsr_n_recv_done;   /* request completion comes with the FIN */
++            mv2_zsr_rpost_t *rp = (mv2_zsr_rpost_t *)(uintptr_t) wc[i].wr_id;
++            ++mv2_zsr_n_recv_done;
++            if (!mv2_zsr_fin) {
++                /* paper: the message is in the user buffer -> complete the MPI
++                 * recv now, through the normal RPUT-finish code, locally */
++                MPIDI_CH3_Pkt_rput_finish_t pkt;
++                memset(&pkt, 0, sizeof(pkt));
++                MPIDI_Pkt_init(&pkt, MPIDI_CH3_PKT_RPUT_FINISH);
++                pkt.receiver_req_id = rp->handle;
++                for (rail = 0; rail < rdma_num_rails; rail++)
++                    MPIDI_CH3_Rendezvous_rput_finish(rp->vc, &pkt);
++            }                        /* else: completion comes with the FIN */
++            free(rp);
 +        }
 +    }
 +    mv2_zsr_in_progress = 0;
@@ -633,7 +685,7 @@ index 3a18426..787ffd8 100644
  
      if (g_atomics_support) {
          mr = ibv_ops.reg_mr(mv2_MPIDI_CH3I_RDMA_Process.ptag[hca_num], buf, len,
-@@ -40,6 +608,7 @@ struct ibv_mr * register_memory(void * buf, size_t len, int hca_num)
+@@ -40,6 +660,7 @@ struct ibv_mr * register_memory(void * buf, size_t len, int hca_num)
              IBV_ACCESS_LOCAL_WRITE | IBV_ACCESS_REMOTE_WRITE |
              IBV_ACCESS_REMOTE_READ);
      }
@@ -641,7 +693,7 @@ index 3a18426..787ffd8 100644
      DEBUG_PRINT("register return mr %p, buf %p, len %d\n", mr, buf, len);
      return mr;
  }
-@@ -48,6 +617,10 @@ int deregister_memory(struct ibv_mr * mr)
+@@ -48,6 +669,10 @@ int deregister_memory(struct ibv_mr * mr)
  {
      int ret;
  
@@ -691,7 +743,7 @@ index 0f00452..57c2410 100644
          mem_handle[i]  = (struct ibv_mr *) register_memory(buffer, size, i);
  
 diff --git a/src/mpid/ch3/channels/mrail/src/gen2/rdma_impl.h b/src/mpid/ch3/channels/mrail/src/gen2/rdma_impl.h
-index 8c80805..853b668 100644
+index 8c80805..7b7a061 100644
 --- a/src/mpid/ch3/channels/mrail/src/gen2/rdma_impl.h
 +++ b/src/mpid/ch3/channels/mrail/src/gen2/rdma_impl.h
 @@ -486,6 +486,20 @@ struct process_init_info *alloc_process_init_info(int pg_size, int num_rails);
@@ -707,7 +759,7 @@ index 8c80805..853b668 100644
 +/* NHPC ZSR = Implicit-ODP-Optimal zero-copy send/recv rendezvous (ibv_priv.c) */
 +extern int mv2_zsr_enabled;
 +int mv2_zsr_init(int pg_rank, int pg_size, char *kvs_name, const int *is_smp_peer);
-+int mv2_zsr_post_recv(int peer, void *buf, size_t len);
++int mv2_zsr_post_recv(MPIDI_VC_t *vc, MPID_Request *rreq);
 +int mv2_zsr_try_send(MPIDI_VC_t *vc, MPID_Request *sreq, int is_smp);
 +void mv2_zsr_progress(void);
 +void mv2_zsr_sender_rts(MPIDI_VC_t *vc, MPID_Request *sreq);
@@ -816,7 +868,7 @@ index 23f42c4..7dd573c 100644
      if (mv2_read_progress_pending_vc != NULL) {
          type = MPIDI_CH3I_MRAILI_Waiting_msg(mv2_read_progress_pending_vc, v_ptr, 1);
 diff --git a/src/mpid/ch3/channels/mrail/src/rdma/ch3_rndvtransfer.c b/src/mpid/ch3/channels/mrail/src/rdma/ch3_rndvtransfer.c
-index 4e43faf..f2c87af 100644
+index 4e43faf..033ee90 100644
 --- a/src/mpid/ch3/channels/mrail/src/rdma/ch3_rndvtransfer.c
 +++ b/src/mpid/ch3/channels/mrail/src/rdma/ch3_rndvtransfer.c
 @@ -121,6 +121,12 @@ int MPIDI_CH3_Prepare_rndv_cts(MPIDI_VC_t * vc,
@@ -827,7 +879,7 @@ index 4e43faf..f2c87af 100644
 +             * dedicated queue pair before the CTS leaves (paper Fig. 10b) */
 +            if (mv2_zsr_enabled && !IS_VC_SMP(vc)
 +                    && rreq->mrail.protocol == MV2_RNDV_PROTOCOL_RPUT) {
-+                mv2_zsr_post_recv(vc->pg_rank, rreq->mrail.rndv_buf, rreq->mrail.rndv_buf_sz);
++                mv2_zsr_post_recv(vc, rreq);
 +            }
              break;
          }

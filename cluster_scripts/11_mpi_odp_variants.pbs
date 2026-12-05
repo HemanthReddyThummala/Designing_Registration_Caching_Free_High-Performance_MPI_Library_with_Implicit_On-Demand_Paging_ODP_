@@ -2,13 +2,16 @@
 #==============================================================================
 # 11_mpi_odp_variants.pbs - generic MPI-level variant runner (2 nodes x 1 rank).
 #
-# A variant name is <scheme>[_pf<N>][_rnr<N>][_mpl]:
+# A variant name is <scheme>[_pf<N>][_rnr<N>][_mpl][_mma][_fin]:
 #   scheme  pin | explicit | basic | optimal           (paper schemes, D-027)
 #   pfN     Optimal prefetch policy MV2_ODP_ZSR_PREFETCH=N (0 none, 1 paper =
 #           default, 2 sender at RTS, 3 asynchronous helper thread)
 #   rnrN    MV2_DEFAULT_MIN_RNR_TIMER=N (default 12 = 0.64 ms; 1 = 0.01 ms)
 #   mpl     MV2_ODP_MEMPOLICY=local (explicit local memory policy: the kernel's
 #           NUMA balancing then skips the process; per-process, no system change)
+#   fin     MV2_ODP_ZSR_FIN=1: Optimal completes with an MVAPICH2 FIN message
+#           after the IB SEND (our first design, before D-034); default is the
+#           paper design (no FIN: both sides complete on their own IB completion)
 #   mma     MALLOC_MMAP_MAX_=0 MALLOC_TRIM_THRESHOLD_=-1 (standard malloc
 #           settings, read by MVAPICH2's allocator: freed memory is kept in the
 #           process instead of munmap'ed, so frees do not invalidate ODP pages)
@@ -23,7 +26,8 @@
 #==============================================================================
 #PBS -N odp_mpivar
 #PBS -q workq
-#PBS -l nodes=2:ppn=40
+#PBS -l select=2:ncpus=20:mpiprocs=20
+#PBS -l place=scatter:excl
 #PBS -l walltime=00:50:00
 #PBS -j oe
 
@@ -90,6 +94,7 @@ for v in $VARIANTS; do
             pf[0-9])   ENV="$ENV MV2_ODP_ZSR_PREFETCH=${tok#pf}" ;;
             rnr[0-9]*) ENV="$ENV MV2_DEFAULT_MIN_RNR_TIMER=${tok#rnr}" ;;
             mpl)       ENV="$ENV MV2_ODP_MEMPOLICY=local" ;;
+            fin)       ENV="$ENV MV2_ODP_ZSR_FIN=1" ;;
             mma)       ENV="$ENV MALLOC_MMAP_MAX_=0 MALLOC_TRIM_THRESHOLD_=-1" ;;
         esac
     done

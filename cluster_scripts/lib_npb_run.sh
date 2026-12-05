@@ -3,7 +3,7 @@
 #   RESULTS_NAME  results folder prefix (odp_results/<name>_<JOBID>)
 #   NP PPN        MPI processes and processes per node
 #   CLASS BMS     NPB class and benchmark list
-#   VARIANTS      variant names <scheme>[_pf<N>][_rnr<N>][_mpl][_mma] (see job 11)
+#   VARIANTS      variant names <scheme>[_pf<N>][_rnr<N>][_mpl][_mma][_fin] (see job 11)
 #   REPS          repetitions per (variant, benchmark)
 # Per run it prints: exit code, NPB time, verification, and the per-process
 # MV2_ODP_STATS summed over all processes (pinned MB, registrations, ZSR sends)
@@ -51,6 +51,7 @@ variant_env() {   # variant_env <name> -> sets ENV, returns 1 if unknown
             pf[0-9])   ENV="$ENV MV2_ODP_ZSR_PREFETCH=${tok#pf}" ;;
             rnr[0-9]*) ENV="$ENV MV2_DEFAULT_MIN_RNR_TIMER=${tok#rnr}" ;;
             mpl)       ENV="$ENV MV2_ODP_MEMPOLICY=local" ;;
+            fin)       ENV="$ENV MV2_ODP_ZSR_FIN=1" ;;
             mma)       ENV="$ENV MALLOC_MMAP_MAX_=0 MALLOC_TRIM_THRESHOLD_=-1" ;;
         esac
     done

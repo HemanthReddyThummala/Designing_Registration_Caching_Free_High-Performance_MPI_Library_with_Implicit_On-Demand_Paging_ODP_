@@ -51,7 +51,7 @@ def stats(p):
     return rows
 
 lat, bw = table("latency"), table("bw")
-sizes = [16384, 65536, 131072, 262144, 524288, 1048576, 2097152, 4194304]
+sizes = [8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576, 2097152, 4194304]
 for kind, t, fmt in (("latency (us)", lat, "{:.1f}"), ("bandwidth (MB/s)", bw, "{:.0f}")):
     print(f"\n### {kind}, mean of reps; (ratio to {base})")
     print("| variant | " + " | ".join(f"{s >> 10}K" for s in sizes) + " |")
