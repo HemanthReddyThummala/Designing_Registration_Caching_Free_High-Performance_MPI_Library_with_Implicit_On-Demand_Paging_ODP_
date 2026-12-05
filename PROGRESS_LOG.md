@@ -272,3 +272,8 @@ Newest entries at the bottom. Never delete old entries.
 - **Job 35258 (ZSR multi-rank diagnosis):** ZSR enabled in all ranks but 0 zero-copy sends: MVAPICH2 2.3.7's eager threshold on Connect-IB is 128 KB, so NPB/alltoall messages were eager → Optimal ≡ Basic. Decision D-032: 16 KB eager threshold (paper's split) for all schemes.
 - **Submitted:** 35259 (job 11: 4 paper schemes + tuned variants, 16 KB eager, whole nodes), 35260 (job 12: NPB class A, same variants).
 
+## 2026-12-05 (night) — paper-faithful Optimal completion (D-034) (assistant)
+- Job 35259 (job 11, 16 KB eager, whole nodes): 60/60 runs OK, 10/10 checks PASS. Latency ratio to Pin-down: Optimal (paper, blocking prefetch) 2.25× at 16 KB, 1.62× at 1 MB, 1.41× at 4 MB; Optimal without prefetch + rnr1/mpl/mma 1.36×, 1.02×, 1.00×. Basic 1.22×/1.49×/1.38× (tuned 1.03× at 1 MB).
+- Gap found: our Optimal used a FIN message; the paper does not → patch `0e61e95` (no-FIN default, `fin` variant), MVAPICH2 rebuilt (BUILD OK).
+- Job 35260 could never start (4 × 40 cpus requested; only 3 nodes have 40) → deleted; all jobs now use exclusive placement (D-034).
+- Submitted job 35262 (job 14: FIN vs no-FIN Optimal, with prefetch modes).

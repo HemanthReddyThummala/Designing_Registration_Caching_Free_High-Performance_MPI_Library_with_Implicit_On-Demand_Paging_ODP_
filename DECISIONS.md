@@ -246,6 +246,11 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
 - `mma` — `MALLOC_MMAP_MAX_=0 MALLOC_TRIM_THRESHOLD_=-1` (standard malloc settings read by MVAPICH2's allocator): freed memory is not unmapped, so frees do not invalidate implicit-ODP pages (NPB FT: ~57 000 invalidations/node in 20 s without it).
 - Node-wide ODP/HCA counters are printed per run (`node_*` in `MV2_ODP_STATS`).
 
+## D-034 (2026-12-05): Optimal completes without a FIN message (paper Fig. 10b); placement fix
+- **Fidelity gap found (job 35259 + paper re-read):** our first Optimal (ZSR) sent MVAPICH2's RPUT FIN packet after the IB SEND had completed. The paper's Fig. 10b has no FIN: "Once the entire message has been received into the receive buffer, the posted MPI recv is completed and returned." The FIN added one message and one round of waiting per transfer (16 KB, no prefetch: 15.3 µs vs Pin-down 11.3 µs).
+- **Decision:** the default Optimal (`MV2_ODP_ZSR_FIN=0`) completes the receive on the IB RECV completion and the send on the IB SEND completion (RC ack = data is placed). Both run MVAPICH2's own completion code locally (`MPIDI_CH3_Rendezvous_rput_finish`, and the same steps as the FIN-send completion handler). `MV2_ODP_ZSR_FIN=1` (variant token `fin`) keeps the earlier design for comparison. Optimal results from jobs 35252, 35253 and 35259 were obtained with the FIN design.
+- **Placement:** only compute00/05/07 report 40 cpus; the others report 20. So `nodes=4:ppn=40` (job 35260) could never start; it was deleted (qdel, our own job). All jobs now use `select=N:ncpus=20:mpiprocs=20` + `place=scatter:excl` (whole nodes on any node type), and `node_sharing_check` still logs the jobs on each node.
+
 ## Known differences from the paper (so far)
 | Aspect | Paper | Ours | Effect |
 |---|---|---|---|
