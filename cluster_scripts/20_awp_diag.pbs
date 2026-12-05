@@ -2,17 +2,19 @@
 #==============================================================================
 # 20_awp_diag.pbs - why did AWP-ODC-OS with 2 OpenMP threads per rank time out
 #     without output (job 35270)? Small grid (64^3, 20 steps), Pin-down only:
-#     1 rank x 2 threads, 2 ranks x 2 threads on 1 node, 4 ranks x 2 threads on
-#     2 nodes; line-buffered output (stdbuf); stacks of the local ranks
-#     (pstack, read-only) for a run still alive after 45 s. ~6 min, 2 nodes.
+#     run 1 (job 35272): 4 ranks x 2 threads on 2 nodes OK; 1-rank runs need
+#     input/media without suffix (not needed). Run 2: the smoke configuration
+#     (4 nodes x 8 ranks x 2 threads, 8 x 4) at 64^3 / 128^3 / 256^3, and 256^3
+#     with MVAPICH2 shared-memory collectives off. Line-buffered output; stacks
+#     (pstack, read-only) for a run still alive after 45 s. ~12 min, 4 nodes.
 # Submit from the repository root:  qsub cluster_scripts/20_awp_diag.pbs
 # Results: /home/student4/.pbs_route/output/odp_results/awpdiag_<JOBID>/ (D-022)
 #==============================================================================
 #PBS -N odp_awpdiag
 #PBS -q workq
-#PBS -l select=2:ncpus=20:mpiprocs=20
+#PBS -l select=4:ncpus=20:mpiprocs=20
 #PBS -l place=scatter:excl
-#PBS -l walltime=00:15:00
+#PBS -l walltime=00:20:00
 #PBS -j oe
 
 set -u
@@ -37,16 +39,16 @@ export PATH="$MPI/bin:$PATH"
 export LD_LIBRARY_PATH="$MPI/lib:${LD_LIBRARY_PATH:-}"
 ENVS="-genv MV2_DEBUG_CORESIZE 0 -genv MV2_USE_RDMA_FAST_PATH 0 -genv MV2_USE_SRQ 0 -genv MV2_USE_RDMA_CM 0 -genv MV2_USE_ZCOPY_BCAST 0 -genv MV2_USE_ZCOPY_REDUCE 0 -genv MV2_SUPPRESS_JOB_STARTUP_PERFORMANCE_WARNING 1 -genv MV2_IBA_EAGER_THRESHOLD 16384 -genv MV2_VBUF_TOTAL_SIZE 16384 -genv MV2_ODP_MODE pin -genv MV2_RNDV_PROTOCOL RPUT -genv MV2_ENABLE_AFFINITY 0 -genv MV2_USE_THREAD_WARNING 0"
 
-awp() {   # awp <tag> <np> <ppn> <px> <py> <omp>
-    _t=$1; _np=$2; _ppn=$3; _px=$4; _py=$5; _omp=$6
+awp() {   # awp <tag> <np> <ppn> <px> <py> <omp> <n> [extra -genv args]
+    _t=$1; _np=$2; _ppn=$3; _px=$4; _py=$5; _omp=$6; _n=$7; _x=${8:-}
     _rd="$OUT/run_$_t"; mkdir -p "$_rd/output_ckp" "$_rd/output_sfc" "$_rd/input"
-    _r=0; while [ "$_r" -lt "$_np" ]; do truncate -s 20000000 "$_rd/input/media.$_r"; _r=$((_r + 1)); done
+    _r=0; while [ "$_r" -lt "$_np" ]; do truncate -s 400000000 "$_rd/input/media.$_r"; _r=$((_r + 1)); done
     awk 'BEGIN { print 25, 25, 25; for (i = 0; i < 50; i++) { a = 1e15 * exp(-((i - 15) / 5) ^ 2); printf "%e %e %e 0 0 0\n", a, a, a } }' > "$_rd/source.txt"
-    echo "[$(date +%T)] $_t np=$_np ppn=$_ppn px=$_px py=$_py omp=$_omp"
+    echo "[$(date +%T)] $_t n=$_n np=$_np ppn=$_ppn px=$_px py=$_py omp=$_omp"
     cd "$_rd" || exit 1
     # shellcheck disable=SC2086
-    timeout 120 mpiexec -launcher pbs -n "$_np" -ppn "$_ppn" $ENVS -genv OMP_NUM_THREADS "$_omp" \
-        stdbuf -oL -eL "$AWP" --NX 64 --NY 64 --NZ 64 --PX "$_px" --PY "$_py" --TMAX 0.19 --DT 0.01 --DH 200 \
+    timeout 120 mpiexec -launcher pbs -n "$_np" -ppn "$_ppn" $ENVS $_x -genv OMP_NUM_THREADS "$_omp" \
+        stdbuf -oL -eL "$AWP" --NX "$_n" --NY "$_n" --NZ "$_n" --PX "$_px" --PY "$_py" --TMAX 0.19 --DT 0.01 --DH 200 \
         --NSRC 1 --NST 50 --READ_STEP 50 --IFAULT 0 --MEDIASTART 0 --NTISKP 1 --WRITE_STEP 10 \
         --INSRC source.txt --INVEL input/media --OUT output_sfc --CHKFILE output_ckp/CHKP > "$OUT/$_t.txt" 2>&1 &
     _pid=$!
@@ -54,7 +56,7 @@ awp() {   # awp <tag> <np> <ppn> <px> <py> <omp>
     while kill -0 "$_pid" 2>/dev/null && [ "$_w" -lt 45 ]; do sleep 5; _w=$((_w + 5)); done
     if kill -0 "$_pid" 2>/dev/null; then
         echo "   still running after 45 s -> stacks"
-        for _p in $(pgrep -u "$(id -u)" -f "pmcl3d --NX 64" | head -2); do
+        for _p in $(pgrep -u "$(id -u)" -f "pmcl3d --NX $_n" | head -2); do
             echo "=== pid $_p"; timeout 30 pstack "$_p" 2>&1 | head -60
         done > "$OUT/${_t}_stacks.txt"
         grep -E "^Thread|^#[0-9]" "$OUT/${_t}_stacks.txt" | head -50 | sed 's/^/   /'
@@ -65,8 +67,8 @@ awp() {   # awp <tag> <np> <ppn> <px> <py> <omp>
     grep -v -E "thread level|^ *$" "$OUT/$_t.txt" | tail -8 | sed 's/^/   | /'
     echo "   CHKP lines: $(wc -l < "$_rd/output_ckp/CHKP" 2>/dev/null); last: $(tail -1 "$_rd/output_ckp/CHKP" 2>/dev/null)"
 }
-awp np1_omp1 1 1 1 1 1
-awp np1_omp2 1 1 1 1 2
-awp np2_omp2_1node 2 2 2 1 2
-awp np4_omp2_2nodes 4 2 2 2 2
+awp n64_np32 32 8 8 4 2 64
+awp n128_np32 32 8 8 4 2 128
+awp n256_np32 32 8 8 4 2 256
+awp n256_np32_noshmcoll 32 8 8 4 2 256 "-genv MV2_USE_SHMEM_COLL 0"
 echo "===== DONE $(date) ====="
