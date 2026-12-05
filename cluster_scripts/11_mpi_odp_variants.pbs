@@ -1,0 +1,101 @@
+#!/bin/bash
+#==============================================================================
+# 11_mpi_odp_variants.pbs - generic MPI-level variant runner (2 nodes x 1 rank).
+#
+# A variant name is <scheme>[_pf<N>][_rnr<N>][_mpl]:
+#   scheme  pin | explicit | basic | optimal           (paper schemes, D-027)
+#   pfN     Optimal prefetch policy MV2_ODP_ZSR_PREFETCH=N (0 none, 1 paper =
+#           default, 2 sender at RTS, 3 asynchronous helper thread)
+#   rnrN    MV2_DEFAULT_MIN_RNR_TIMER=N (default 12 = 0.64 ms; 1 = 0.01 ms)
+#   mpl     MV2_ODP_MEMPOLICY=local (explicit local memory policy: the kernel's
+#           NUMA balancing then skips the process; per-process, no system change)
+# Per variant: mpi_odp_check, osu_latency x2, osu_bw x2, mpi_first_iter.
+# This run (job 11a): does the local memory policy remove the ODP invalidations
+# and page faults seen in job 09 (35253), and with them the remaining gap?
+#
+# Submit from the repository root:  qsub cluster_scripts/11_mpi_odp_variants.pbs
+# Results: /home/student4/.pbs_route/output/odp_results/mpivar_<JOBID>/ (D-022)
+#==============================================================================
+#PBS -N odp_mpivar
+#PBS -q workq
+#PBS -l nodes=2:ppn=20
+#PBS -l walltime=00:40:00
+#PBS -j oe
+
+set -u
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+MPI=/home/student4/BT2024105/mpi_work/install
+REPO_ROOT=""
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    if [ -n "$cand" ] && [ -f "$cand/cluster_scripts/lib_pair.sh" ] && [ -d "$cand/mpi" ]; then
+        REPO_ROOT=$(cd "$cand" && pwd -P); break
+    fi
+done
+[ -n "$REPO_ROOT" ] || { echo "ERROR: repository not found"; exit 1; }
+cd "$REPO_ROOT" || exit 1
+echo "===== job start $(date) on $(hostname); id=$(id -un); repo=$REPO_ROOT"
+. "$REPO_ROOT/cluster_scripts/lib_pair.sh" || exit 1
+results_init mpivar || exit 1
+start_job_log
+echo "nodes: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ')"
+
+[ -x "$MPI/bin/mpiexec" ] || { echo "STOPPING: $MPI/bin/mpiexec not found (build not finished?)"; exit 1; }
+export PATH="$MPI/bin:$PATH"
+export LD_LIBRARY_PATH="$MPI/lib:${LD_LIBRARY_PATH:-}"
+echo "===== MPI: $(mpichversion 2>/dev/null | head -1)"
+mpiexec -info 2>&1 | grep -i -E "Launchers available|Resource management" | tee "$OUT/hydra_info.txt"
+if ! grep -q -w pbs "$OUT/hydra_info.txt"; then
+    echo "STOPPING: hydra was built without the PBS launcher - would need ssh."; exit 1
+fi
+
+mkdir -p "$OUT/bin"
+mpicc -O2 -std=gnu99 -o "$OUT/bin/mpi_odp_check" mpi/tests/mpi_odp_check.c || { echo "STOPPING: compile failed"; exit 1; }
+mpicc -O2 -std=gnu99 -o "$OUT/bin/mpi_first_iter" mpi/tests/mpi_first_iter.c || { echo "STOPPING: compile failed"; exit 1; }
+OSU="$MPI/libexec/osu-micro-benchmarks/mpi/pt2pt"
+ls "$OSU/osu_latency" "$OSU/osu_bw" || { echo "STOPPING: OSU benchmarks not installed"; exit 1; }
+
+run() {   # run <tag> <env...> -- <program and args>
+    _tag=$1; shift
+    _envs=""
+    while [ "$1" != "--" ]; do _envs="$_envs -genv ${1%%=*} ${1#*=}"; shift; done
+    shift
+    echo "[$(date +%T)] $_tag : $_envs $*"
+    # shellcheck disable=SC2086
+    timeout 300 mpiexec -launcher pbs -n 2 -ppn 1 $_envs "$@" > "$OUT/$_tag.txt" 2>&1
+    echo "   exit=$?  $(grep -h -E '^(MPI_ODP_CHECK errors|MPI_FIRST_ITER)' "$OUT/$_tag.txt")"
+    grep -h "^MV2_ODP_STATS" "$OUT/$_tag.txt" | sed 's/^/   /'
+}
+
+COMMON="MV2_USE_RDMA_FAST_PATH=0 MV2_USE_SRQ=0 MV2_ODP_STATS=1 MV2_SHOW_ENV_INFO=0 MV2_ENABLE_AFFINITY=0 MV2_SUPPRESS_JOB_STARTUP_PERFORMANCE_WARNING=1 MV2_USE_RDMA_CM=0 MV2_USE_ZCOPY_BCAST=0 MV2_USE_ZCOPY_REDUCE=0"
+VARIANTS="pin_rnr12 pin_rnr12_mpl explicit_rnr1_mpl basic_rnr12_mpl basic_rnr1_mpl           optimal_rnr12_mpl optimal_rnr1_mpl optimal_pf3_rnr1_mpl optimal_pf0_rnr1_mpl"
+echo "variants: $VARIANTS" | tee "$OUT/variants.txt"
+for v in $VARIANTS; do
+    case $v in
+        pin*)      ENV="MV2_ODP_MODE=pin MV2_RNDV_PROTOCOL=RPUT" ;;
+        explicit*) ENV="MV2_ODP_MODE=explicit MV2_RNDV_PROTOCOL=RPUT" ;;
+        basic*)    ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=R3" ;;
+        optimal*)  ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=RPUT MV2_ODP_ZSR=1" ;;
+        *) echo "unknown variant $v"; continue ;;
+    esac
+    for tok in $(echo "$v" | tr '_' ' '); do
+        case $tok in
+            pf[0-9])   ENV="$ENV MV2_ODP_ZSR_PREFETCH=${tok#pf}" ;;
+            rnr[0-9]*) ENV="$ENV MV2_DEFAULT_MIN_RNR_TIMER=${tok#rnr}" ;;
+            mpl)       ENV="$ENV MV2_ODP_MEMPOLICY=local" ;;
+        esac
+    done
+    echo "== $v : $ENV" >> "$OUT/variants.txt"
+    # shellcheck disable=SC2086
+    run "check_$v" $COMMON $ENV -- "$OUT/bin/mpi_odp_check"
+    for rep in 1 2; do
+        # shellcheck disable=SC2086
+        run "latency_${v}_r$rep" $COMMON $ENV -- "$OSU/osu_latency" -m 1:4194304 -i 1000 -x 200
+        # shellcheck disable=SC2086
+        run "bw_${v}_r$rep"      $COMMON $ENV -- "$OSU/osu_bw" -m 1:4194304 -i 100 -x 10
+    done
+    # shellcheck disable=SC2086
+    run "firstiter_$v" $COMMON $ENV -- "$OUT/bin/mpi_first_iter"
+done
+
+echo "===== DONE $(date) ====="
+echo "Results folder: $OUT"

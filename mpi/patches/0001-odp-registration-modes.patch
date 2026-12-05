@@ -52,10 +52,10 @@ index fdbe416..a8dab33 100644
      lock_dreg();
  #endif /* !defined(DISABLE_PTMALLOC) */
 diff --git a/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c b/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
-index 3a18426..bf067ce 100644
+index 3a18426..787ffd8 100644
 --- a/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
 +++ b/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
-@@ -27,9 +27,563 @@ do {                                                          \
+@@ -27,9 +27,577 @@ do {                                                          \
  
  extern int g_atomics_support;
  
@@ -79,6 +79,8 @@ index 3a18426..bf067ce 100644
 + *===========================================================================*/
 +#include <infiniband/verbs_exp.h>
 +#include <unistd.h>
++#include <sys/syscall.h>
++static int mv2_odp_mempolicy = 0;
 +
 +int mv2_odp_mode = -1;          /* -1 = env not read yet */
 +static int mv2_odp_prefetch = 1;
@@ -207,7 +209,7 @@ index 3a18426..bf067ce 100644
 +            "implicit_returns=%lu dreg_bypassed=%lu prefetches=%lu prefetch_failures=%lu dreg_cache_hits=%lu "
 +            "dreg_cache_misses=%lu pinned_bytes_peak=%ld vmpin_kb_peak=%ld vmpin_kb_exit=%ld "
 +            "zsr=%d zsr_sends=%lu zsr_recvs_posted=%lu zsr_recvs_done=%lu zsr_pf_mode=%d "
-+            "pf_async_done=%lu pf_async_dropped=%lu%s\n",
++            "pf_async_done=%lu pf_async_dropped=%lu mempolicy=%d%s\n",
 +            host, (int) getpid(),
 +            mv2_odp_mode == 2 ? "implicit" : mv2_odp_mode == 1 ? "explicit" : "pin",
 +            mv2_odp_n_register, mv2_odp_n_real_reg, mv2_odp_n_implicit_ret, mv2_odp_dreg_bypass,
@@ -215,7 +217,7 @@ index 3a18426..bf067ce 100644
 +            dreg_stat_cache_hit, dreg_stat_cache_miss,
 +            mv2_odp_pinned_peak, mv2_odp_vmpin_peak, mv2_odp_vmpin_kb(),
 +            mv2_zsr_enabled, mv2_zsr_n_send, mv2_zsr_n_recv_posted, mv2_zsr_n_recv_done,
-+            mv2_zsr_enabled ? mv2_zsr_prefetch : -1, mv2_pf_async_done, mv2_pf_async_dropped, ctr);
++            mv2_zsr_enabled ? mv2_zsr_prefetch : -1, mv2_pf_async_done, mv2_pf_async_dropped, mv2_odp_mempolicy, ctr);
 +}
 +
 +int mv2_odp_get_mode(void)
@@ -229,6 +231,18 @@ index 3a18426..bf067ce 100644
 +            fprintf(stderr, "MV2_ODP_MODE must be pin, explicit or implicit (got '%s'); using pin\n", v);
 +        if ((v = getenv("MV2_ODP_PREFETCH")) != NULL) mv2_odp_prefetch = !!atoi(v);
 +        if ((v = getenv("MV2_ODP_STATS")) != NULL) mv2_odp_stats = !!atoi(v);
++        /* MV2_ODP_MEMPOLICY=local (our variant, any scheme): give the process an
++         * explicit "allocate on the local node" memory policy (= the kernel's
++         * default placement, set_mempolicy(MPOL_PREFERRED, empty mask)). The
++         * kernel's automatic NUMA balancing only scans memory whose policy is
++         * the default migrate-on-fault one, so this stops its periodic page
++         * unmapping for this process - which invalidates ODP mappings. It is a
++         * per-process setting like `numactl --localalloc`; no system change. */
++        if ((v = getenv("MV2_ODP_MEMPOLICY")) != NULL && strcmp(v, "local") == 0) {
++            long rc = syscall(SYS_set_mempolicy, 1 /* MPOL_PREFERRED */, NULL, 0UL);
++            if (rc != 0) fprintf(stderr, "MV2_ODP_MEMPOLICY=local: set_mempolicy failed (%ld)\n", rc);
++            else mv2_odp_mempolicy = 1;
++        }
 +        if (mv2_odp_stats) atexit(mv2_odp_print_stats);
 +    }
 +    return mv2_odp_mode;
@@ -619,7 +633,7 @@ index 3a18426..bf067ce 100644
  
      if (g_atomics_support) {
          mr = ibv_ops.reg_mr(mv2_MPIDI_CH3I_RDMA_Process.ptag[hca_num], buf, len,
-@@ -40,6 +594,7 @@ struct ibv_mr * register_memory(void * buf, size_t len, int hca_num)
+@@ -40,6 +608,7 @@ struct ibv_mr * register_memory(void * buf, size_t len, int hca_num)
              IBV_ACCESS_LOCAL_WRITE | IBV_ACCESS_REMOTE_WRITE |
              IBV_ACCESS_REMOTE_READ);
      }
@@ -627,7 +641,7 @@ index 3a18426..bf067ce 100644
      DEBUG_PRINT("register return mr %p, buf %p, len %d\n", mr, buf, len);
      return mr;
  }
-@@ -48,6 +603,10 @@ int deregister_memory(struct ibv_mr * mr)
+@@ -48,6 +617,10 @@ int deregister_memory(struct ibv_mr * mr)
  {
      int ret;
  
