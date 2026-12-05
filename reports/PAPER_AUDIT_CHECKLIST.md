@@ -24,11 +24,11 @@ Evidence: job reports in `reports/`, decisions in `DECISIONS.md`.
 | Fig. 8 | Eager protocol over preallocated buffers registered with the implicit key | **R** | vbuf pools on the implicit key; data check PASS; small-message latency 0.85–1.0× Pin-down (job 35252). |
 | Fig. 9 | Basic: packetized rendezvous over send/recv, chunks into preallocated buffers | **R** (implemented) / **MM** (performance) | MVAPICH2 R3 on the implicit key. 256 KB: paper 1.27× Pin-down latency, ours 1.40×. |
 | Fig. 10a | RDMA-write rendezvous (Pin-down, Explicit-ODP + prefetch) | **R** | MVAPICH2 RPUT; Explicit-ODP = Pin-down 1.00–1.01× (job 35252). |
-| Fig. 10b | Optimal: RTS → receiver posts the user buffer on a **second QP set** + prefetch → CTS → sender prefetch + IB send; zero copy | **R** (implemented) / **MM** (performance) | ZSR (D-027), data check PASS. 256 KB: paper 0.99× Pin-down latency, ours 1.36× (paper prefetch). Under investigation (section C). |
+| Fig. 10b | Optimal: RTS → receiver posts the user buffer on a **second QP set** + prefetch → CTS → sender prefetch + IB send; zero copy; recv completes when the data is in the buffer (no FIN) | **R** (algorithm, incl. completion without FIN since D-034) / **MM** (performance with blocking prefetch) | Job 35262: paper configuration 1.33× at 256 KB (blocking prefetch, platform difference); same mechanism without prefetch + OS variants 1.04×. `reports/JOB_35262_ZSR_COMPLETION.md`. |
 | Table II | Legend: Pin-down, Explicit-ODP, Implicit-ODP-Basic, Implicit-ODP-Optimal | **R** | Same four schemes as MVAPICH2 runtime settings (D-027). |
-| Fig. 11a | OSU latency: equal below 16 KB; Basic +20 % at 256 KB; Optimal = Pin-down | **R** below 64 KB; **MM** above | Job 35252. |
-| Fig. 11b | OSU bandwidth: Basic −34 % at 256 KB; Optimal = Pin-down (+30 % vs Basic) | **MM** | Job 35252: Basic −1.5 % at 256 KB but −37 % at 1 MB; Optimal −15 % at 256 KB. |
-| Fig. 12a | NPB class B (CG, EP, FT, IS, MG, LU; SP missing) + AWP-ODC + Graph500, **128 processes** | **NI** → in progress | NPB 3.4.2 build + smoke job 10 (approved). 128 processes = 8 nodes × 16 (whole cluster), needs approval. |
+| Fig. 11a | OSU latency: equal below 16 KB; Basic +20 % at 256 KB; Optimal = Pin-down | **R** ≤ 8 KB (0.97–1.00×); Optimal: **MM** in paper config (1.3–2.1×), **R** with variants from 256 KB (1.00–1.04×), residual 1.12–1.20× at 16–64 KB | Jobs 35259, 35262 (16 KB eager, D-032). Basic: 1.08× at 256 KB (paper 1.20×), 1.49× at 1 MB. |
+| Fig. 11b | OSU bandwidth: Basic −34 % at 256 KB; Optimal = Pin-down (+30 % vs Basic) | **MM** paper config; **R** ≥ 256 KB with variants | Job 35262: Optimal paper config 0.30–0.82×; `optimal_pf0_rnr1_mpl_mma` 0.94–0.99× at 256 KB–4 MB. Basic vs Optimal ordering: see job 35259. |
+| Fig. 12a | NPB class B (CG, EP, FT, IS, MG, LU; SP missing) + AWP-ODC + Graph500, **128 processes** | **IM** (in progress) | NPB class A 64 ranks: all 4 schemes verified (35255, 35263). Graph500 3.0.0 smoke 35264, AWP-ODC-OS smoke 35265. NPB class B measurement next. 128 processes = 8 nodes × 16 (whole cluster), needs approval. |
 | Fig. 12b | Same with **256 processes** | **BL** | The cluster has 8 × 20 = 160 cores. At most a reduced-scale analogue is possible. |
 | Fig. 13 | Pinned buffer size per job: Pin-down ~2.3 GB (128 procs), Explicit 172 MB, Implicit 0 | **IM** | Per-process counters exist (2-process result **R**); the application-level sum comes with the NPB runs. |
 
@@ -41,15 +41,19 @@ Evidence: job reports in `reports/`, decisions in `DECISIONS.md`.
 | Preallocated eager buffers, unpinned under implicit ODP | **R** | VmPin 8.1 MB (driver/runtime) vs 108.8 MB Pin-down. |
 | Explicit-ODP baseline: only preallocated buffers pinned + prefetch | **R** (approximation) | The SC16 design [7] is not public; ours: user buffers ODP-registered through the cache + prefetch, vbufs pinned (20 MB/process). |
 | Second QP set used only for zero-copy rendezvous | **R** | One extra RC QP per remote peer; no preposted buffers on it. |
-| Prefetch after RTS/CTS ("asynchronous best-effort hint") | **MM** / platform difference | `ibv_exp_prefetch_mr` **blocks** on our driver (0.6–200 µs per call, job 34029), so the paper's assumption does not hold. Variants: early sender prefetch (mode 2), asynchronous helper thread (mode 3), none (mode 0). Job 09. |
-| Page-fault handling via RNR NAK; RNR timer tuning (Fig. 6 "Tuned") | **R** at verbs level; **IM** at MPI level | MVAPICH2 default RNR timer code 12 = 0.64 ms per receiver-side fault. Job 09 compares code 12 vs 1 with fault/invalidation counters. |
-| Invalidations (OS reclaims/moves pages) | **IM** | NUMA balancing is on (job 34029). Counters per run in job 09. Kernel settings may not be changed (rule). |
-| Fewer page faults with Optimal than Basic (Sec. V-C) | **NI** (measurement) | Counters in job 09 / NPB runs. |
+| Prefetch after RTS/CTS ("asynchronous best-effort hint") | **BL** (exact behaviour) / variants measured | `ibv_exp_prefetch_mr` **blocks** on our driver: +9 to +20 µs per message at 16–256 KB (job 35262). The async helper thread (pf3) keeps the paper's prefetch points: +5 µs at small sizes, 1.01–1.02× at ≥ 1 MB (tuned). |
+| Page-fault handling via RNR NAK; RNR timer tuning (Fig. 6 "Tuned") | **R** at verbs and MPI level | MVAPICH2 default RNR timer code 12 = 0.64 ms per receiver-side fault. Job 35253: Optimal 1 MB 2.04× → 1.65× with code 1; Basic 4 MB 1.24× → 1.06×. |
+| Invalidations (OS reclaims/moves pages) | **R** (observed, cause found) | NUMA balancing on (job 34029) → ~1 invalidation/s; free()/munmap → tens of thousands in NPB FT. Per-process fixes, no kernel change: `mpl` + `mma` → **0** invalidations in the micro runs (job 35262). |
+| Fewer page faults with Optimal than Basic (Sec. V-C) | **R** (micro) | Job 35253 bandwidth run: Basic 6 402 vs Optimal 719 faults. Application level: NPB counters (jobs 35255/35263). |
 
-## C. Open gaps being worked on (cycle: identify → classify → fix → check → measure → compare)
+## C. Open gaps (cycle: identify → classify → fix → check → measure → compare)
 
-1. **Optimal large-message gap** (1.36–2.04× Pin-down latency, job 35252). Hypotheses: (a) blocking prefetch on the critical path; (b) RNR waits of 0.64 ms after receiver-side faults; (c) invalidations (NUMA balancing). Job 09 separates (a) and (b) and records the counters for (c).
-2. **1 MB bump for every implicit variant**: (b) or (c) expected. Job 09 counters.
-3. **64-buffer round robin slower under ODP** (also Explicit-ODP): (c) expected. Job 09 counters.
-4. **Basic large-message performance** (paper: copy overhead; ours: plus RNR?): job 09.
-5. **Applications**: NPB (in progress), Graph500 (public reference code, to build), AWP-ODC (AWP-ODC-OS public release to be checked).
+| # | Gap | Status (2026-12-05 night) |
+|---|---|---|
+| 1 | Optimal large-message gap (1.36–2.04× in job 35252) | **Explained** (job 35262): blocking prefetch +9–20 µs/msg, FIN message (fixed, D-034), RNR 0.64 ms waits, OS invalidations. With variants 1.00–1.04× from 256 KB. Residual 1.12–1.20× at 16–64 KB (+2–3 µs). |
+| 2 | 1 MB bump | **Explained**: invalidations (148–341 per run) + RNR; 0 invalidations and 1.01× with `mpl+mma+rnr1`. |
+| 3 | 64-buffer degradation | **Explained / fixed by variants**: 64 KB 112 µs → 27 µs (Pin-down 24 µs). |
+| 4 | Prefetch overhead | **Measured**: platform difference (blocking verb); async variant pf3. |
+| 5 | Basic large messages | 1.08× at 256 KB (paper 1.20×), 1.49× at 1 MB, tuned 1.03× (job 35259). Remaining: copy cost (expected by the paper). |
+| 6 | Applications | NPB A verified; class-B measurement, Graph500, AWP-ODC in progress. Fig. 12b (256 processes) **BL**: cluster has 160 cores. |
+| 7 | Fig. 13 application pinned memory | From `sum_pinned_MB` / `sum_vmpin_MB` of the NPB runs (in progress). |

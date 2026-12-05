@@ -1,20 +1,22 @@
 # PROJECT STATE
 
-_Last updated: 2026-12-05 (assistant) — MPI-level implementation (patched MVAPICH2) working for all 4 schemes; MPI-level experiment job 35252 completed and analysed. Main status record (history: PROGRESS_LOG.md, reasons: DECISIONS.md, consolidated context: CHATGPT_HANDOVER.md)._
+_Last updated: 2026-12-05 night (assistant) — "maximum faithful reproduction" mandate: paper audit (`reports/PAPER_AUDIT_CHECKLIST.md`), Optimal made paper-faithful (no FIN, D-034), NPB / Graph500 / AWP-ODC jobs running. Main status record (history: PROGRESS_LOG.md, reasons: DECISIONS.md, consolidated context: CHATGPT_HANDOVER.md)._
 
 ## Reproduction objective
 Reproduce and evaluate, as faithfully as our cluster allows, the HiPC 2017 paper
 **"Designing Registration Caching Free High-Performance MPI Library with Implicit On-Demand Paging (ODP) of InfiniBand"** (M. Li, X. Lu, H. Subramoni, D. K. Panda — OSU, DOI 10.1109/HiPC.2017.00017).
 
-**Scope honesty:** a standalone **verbs-level** study plus a **custom two-process messaging prototype** implementing the paper's four point-to-point schemes. Not the authors' modified MVAPICH2, not a complete MPI library. Application results (paper Fig. 12) are out of scope (D-008).
+**Scope (updated 2026-12-05):** verbs-level study, a two-process prototype (earlier), and — main path — **our patch of MVAPICH2 2.3.7** implementing the paper's four schemes (D-027), used for OSU micro-benchmarks and the paper's applications (NPB, Graph500, AWP-ODC-OS). Not the authors' (unreleased) MVAPICH2. Goal: maximum faithful reproduction; the paper design is always the baseline, our improvements are separate named variants (D-033).
 
 ## MPI-level implementation (D-027, since 2026-12-05) — CURRENT FOCUS
-- **MVAPICH2 2.3.7 + our patch** (`mpi/patches/0001-odp-registration-modes.patch`, built by `mpi/build_mvapich2.sh` into `/home/student4/BT2024105/mpi_work/install`, hydra with PBS-TM launcher).
-- Schemes as MVAPICH2 runtime settings: Pin-down (`MV2_ODP_MODE=pin`, RPUT), Explicit-ODP (`explicit`, RPUT), Implicit-ODP-Basic (`implicit`, R3), Implicit-ODP-Optimal (`implicit`, RPUT, `MV2_ODP_ZSR=1`); common `MV2_USE_RDMA_FAST_PATH=0 MV2_USE_SRQ=0 MV2_USE_ZCOPY_BCAST=0 MV2_USE_ZCOPY_REDUCE=0`.
-- Status: **all four schemes pass the MPI data check** (smoke job 35251 after the duplicate-FIN fix `5e474fc`; again in job 35252 incl. 2 prefetch-off ablations).
-- **MPI-level results (job 35252, `reports/JOB_35252_MPI_RESULTS.md`):** 48/48 runs OK, data check PASS for all 6 variants. Registration cache eliminated (1 registration/process, 0 cache lookups) **reproduced**; pinned memory Pin-down 100.7 MB vs implicit 0 MB (Fig. 13 style) **reproduced**; ≤ 64 KB implicit schemes 0.85–1.01× Pin-down latency **reproduced**; ≥ 256 KB Optimal (paper design, with prefetch) 1.36–2.04× latency **measured but not reproduced** (without prefetch 1.04–1.06× at 256 KB/4 MB, 1.71× at 1 MB); Basic vs Optimal **partially reproduced**; Explicit-ODP = Pin-down in steady state **reproduced**; first-iteration cost **partially reproduced**.
-- Hardware constraints found (D-028): implicit key has no remote access (matches paper Table I); no ODP on SRQ receives; zero-copy collectives need RDMA.
-- Next: application benchmarks (NPB; needs the student's approval: download + multi-node runs) → final report + slides.
+- **MVAPICH2 2.3.7 + our patch** (`mpi/patches/0001-odp-registration-modes.patch`, built by `mpi/build_mvapich2.sh` into `/home/student4/BT2024105/mpi_work/install`, hydra with PBS-TM launcher). Last rebuild: patch at `0e61e95` (no-FIN Optimal).
+- Schemes (runtime settings): Pin-down (`MV2_ODP_MODE=pin`, RPUT), Explicit-ODP (`explicit`, RPUT), Implicit-ODP-Basic (`implicit`, R3), Implicit-ODP-Optimal (`implicit`, RPUT, `MV2_ODP_ZSR=1`). Common: `MV2_USE_RDMA_FAST_PATH=0 MV2_USE_SRQ=0 MV2_USE_ZCOPY_BCAST=0 MV2_USE_ZCOPY_REDUCE=0`, and since D-032 `MV2_IBA_EAGER_THRESHOLD=16384 MV2_VBUF_TOTAL_SIZE=16384` (paper's 16 KB protocol split).
+- **Optimal completion (D-034):** default = paper Fig. 10b, no FIN message (receiver completes on its IB RECV completion, sender on its IB SEND completion); `MV2_ODP_ZSR_FIN=1` (variant `fin`) = our earlier FIN design. Jobs 35252/35253/35259 measured the FIN design.
+- **Variants (D-033):** `pfN` prefetch policy (0 none, 1 paper, 2 sender at RTS, 3 async thread), `rnrN` RNR timer, `mpl` local mempolicy (NUMA balancing skips the process), `mma` malloc retention, `fin`.
+- **Status:** all four schemes and all variants pass the MPI data check (1 B–4 MB) in every job; NPB class A 64 ranks all verification SUCCESSFUL (job 35255).
+- **Key results so far** (details: `reports/JOB_35252_MPI_RESULTS.md`, PROGRESS_LOG): registration cache eliminated and pinned memory 0 for implicit schemes **reproduced**; ≤ 16 KB latency equal **reproduced**; large-message Optimal (paper design incl. blocking prefetch) 1.4–2.3× Pin-down (job 35259) — causes found: blocking `ibv_exp_prefetch_mr` (~14 µs/message), the extra FIN (fixed, D-034), RNR timer 0.64 ms after faults, NUMA-balancing and free()-driven invalidations; with our variants Optimal reaches 1.00–1.07× at 256 KB–4 MB.
+- Hardware constraints (D-028): implicit key has no remote access (matches paper Table I); no ODP on SRQ receives; zero-copy collectives need RDMA.
+- **Applications:** NPB 3.4.2 (D-030), Graph500 3.0.0 reference BFS, AWP-ODC-OS CPU (develop branch) built with our MVAPICH2; run through `cluster_scripts/lib_npb_run.sh` (KIND = npb / graph500 / awp).
 
 ## Chosen implementation strategy (D-005)
 1. `src/verbs_pingpong.c` — verbs-level experiments (paper Figs. 4–6), registration cost, capability probe.
@@ -102,15 +104,17 @@ Legend: ✅ VERIFIED (raw output read by the assistant from the cluster) · 🟢
 - Verdicts (D-026): prefetch cost = main cause in 32 KB–1 MB **supported**; NUMA-balancing invalidations at ≥ 2 MB **plausible, unproven**; Basic copy-hiding and RNR explanations **untested**.
 
 ## Pending work
-1. Application benchmarks (paper Fig. 12): NAS NPB (CG/MG/FT/IS etc.) with the 4 schemes on several nodes — **awaiting the student's approval** (small download ~0.5 MB tarball; runs use up to 8 nodes).
-2. Final report (from `reports/FINAL_REPORT_OUTLINE.md`, now including the MPI level), implementation/build report, slides for a 10th-standard audience.
-3. (Deferred by the student) experiment (c): RNR sweep for Basic/Optimal at 1–4 MB.
+1. Analyse jobs 35262 (job 14: no-FIN vs FIN Optimal), 35263 (job 12: NPB class A variants), 35264 (job 15: Graph500 smoke), 35265 (job 16: AWP-ODC smoke).
+2. NPB measurement (approved): class B, 64 ranks, 4 paper schemes + best variants, repetitions; Fig. 13 pinned-memory sums from the same runs.
+3. Graph500 / AWP-ODC measurement runs after their smoke tests pass (bounded jobs).
+4. 128-process (8-node, whole cluster) runs matching the paper's Fig. 12a scale — **needs the student's approval**.
+5. Update `reports/PAPER_AUDIT_CHECKLIST.md`, comparison tables, plots; final technical report (paper-faithful vs our variants); slides (10th-standard level).
 
 ## Current blockers
-- None technical. Application runs need the student's OK (resource commitment).
+- None technical. PBS: only compute00/05/07 report 40 cpus, so jobs use `select=N:ncpus=20 + place=scatter:excl` (D-034).
 
 ## Exact next action
-Student approves (or declines) the NPB application runs; meanwhile the assistant drafts the final report and slides.
+Analyse job 14 → update the audit checklist; then submit the NPB class-B measurement and the Graph500/AWP measurement jobs once their smoke tests pass.
 
 ## Where results are
 - **Job 34026:** cluster `/home/student4/.pbs_route/output/odp_results/verbs_34026/` (95 files); laptop copy `results/verbs_34026/` (92 entries, executables excluded; uncommitted); job log `/home/student4/.pbs_route/output/student4_20261201_212155_807324595.out/.err`.
@@ -120,4 +124,6 @@ Student approves (or declines) the NPB application runs; meanwhile the assistant
 - **Job 34030 (b):** `/home/student4/.pbs_route/output/odp_results/ablation_34030/`; local `results/ablation_34030/`; log `…/output/student4_20261201_221154_834082890.out`.
 - **Job 35251 (MPI smoke, 4 schemes):** `/home/student4/.pbs_route/output/odp_results/mpismoke_35251/`; log `…/output/student4_20261205_045812_081127018.out`.
 - **Job 35252 (MPI experiments):** `/home/student4/.pbs_route/output/odp_results/mpiexp_35252/` (51 files); laptop copy `results/mpiexp_35252/` (uncommitted); log `…/output/student4_20261205_050327_077808158.out`.
+- Jobs 35253 (`mpirnr_`), 35255 (`npbsmoke_`), 35258 (`zsrdiag_`), 35259 (`mpivar_`): `/home/student4/.pbs_route/output/odp_results/<name>_<JOBID>/`; local copies of the micro jobs in `results/`.
+- Jobs 35262 `zsrfin_`, 35263 `npbvarA_`, 35264 `g500smoke_`, 35265 `awpsmoke_` (running/queued 2026-12-05).
 - Future jobs: `/home/student4/.pbs_route/output/odp_results/<name>_<JOBID>/`.
