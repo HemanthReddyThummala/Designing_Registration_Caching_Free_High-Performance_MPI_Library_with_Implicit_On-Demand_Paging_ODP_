@@ -32,9 +32,11 @@ export PATH="$MPI/bin:$PATH"
 export LD_LIBRARY_PATH="$MPI/lib:${LD_LIBRARY_PATH:-}"
 mpiexec -info 2>&1 | grep -i -E "Launchers available" | tee "$OUT/hydra_info.txt"
 grep -q -w pbs "$OUT/hydra_info.txt" || { echo "STOPPING: no PBS launcher"; exit 1; }
-echo "NP=$NP PPN=$PPN CLASS=$CLASS BMS=$BMS REPS=$REPS" | tee "$OUT/variants.txt"
+echo "NP=$NP PPN=$PPN CLASS=$CLASS BMS=$BMS REPS=$REPS EAGER16=${EAGER16:-1}" | tee "$OUT/variants.txt"
 
-COMMON="MV2_USE_RDMA_FAST_PATH=0 MV2_USE_SRQ=0 MV2_ODP_STATS=1 MV2_SHOW_ENV_INFO=0 MV2_SUPPRESS_JOB_STARTUP_PERFORMANCE_WARNING=1 MV2_USE_RDMA_CM=0 MV2_USE_ZCOPY_BCAST=0 MV2_USE_ZCOPY_REDUCE=0"
+# EAGER16=1 (default): paper protocol split, eager <= 16 KB (D-032)
+if [ "${EAGER16:-1}" = 1 ]; then _e16=" MV2_IBA_EAGER_THRESHOLD=16384 MV2_VBUF_TOTAL_SIZE=16384"; else _e16=""; fi
+COMMON="MV2_USE_RDMA_FAST_PATH=0 MV2_USE_SRQ=0 MV2_ODP_STATS=1 MV2_SHOW_ENV_INFO=0 MV2_SUPPRESS_JOB_STARTUP_PERFORMANCE_WARNING=1 MV2_USE_RDMA_CM=0 MV2_USE_ZCOPY_BCAST=0 MV2_USE_ZCOPY_REDUCE=0$_e16"
 
 variant_env() {   # variant_env <name> -> sets ENV, returns 1 if unknown
     case $1 in

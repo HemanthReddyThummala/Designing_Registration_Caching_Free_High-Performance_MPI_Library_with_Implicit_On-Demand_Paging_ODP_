@@ -2,7 +2,8 @@
 #==============================================================================
 # 12_npb_variants_A.pbs - NPB class A, 64 ranks (4 nodes x 16): which of our
 #     variants remove the large FT/IS/LU slowdown of Basic/Optimal seen in the
-#     NPB smoke job 35255 (paper-faithful settings)? ~10 min.
+#     NPB smoke job 35255? Eager threshold 16 KB (paper split, D-032), so large
+#     messages use the paper's rendezvous designs. ~20 min.
 #     Variant syntax and meaning: see cluster_scripts/lib_npb_run.sh / job 11.
 # Submit from the repository root:  qsub cluster_scripts/12_npb_variants_A.pbs
 # Results: /home/student4/.pbs_route/output/odp_results/npbvarA_<JOBID>/ (D-022)
@@ -15,7 +16,7 @@
 RESULTS_NAME=npbvarA
 NP=64; PPN=16; CLASS=A; REPS=1
 BMS="cg ep ft is mg lu sp bt"
-VARIANTS="pin_mma optimal_rnr1 optimal_rnr1_mpl_mma optimal_pf3_rnr1_mpl_mma basic_rnr1_mpl_mma"
+VARIANTS="pin explicit basic optimal pin_rnr1_mpl_mma basic_rnr1_mpl_mma optimal_rnr1_mpl_mma optimal_pf3_rnr1_mpl_mma"
 DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
 for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
     [ -f "$cand/cluster_scripts/lib_npb_run.sh" ] && { . "$cand/cluster_scripts/lib_npb_run.sh"; exit 0; }

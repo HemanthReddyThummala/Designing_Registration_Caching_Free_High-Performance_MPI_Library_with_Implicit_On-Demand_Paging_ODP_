@@ -13,8 +13,10 @@
 #           settings, read by MVAPICH2's allocator: freed memory is kept in the
 #           process instead of munmap'ed, so frees do not invalidate ODP pages)
 # Per variant: mpi_odp_check, osu_latency x2, osu_bw x2, mpi_first_iter.
-# This run (job 11a): does the local memory policy remove the ODP invalidations
-# and page faults seen in job 09 (35253), and with them the remaining gap?
+# Eager threshold 16 KB for all variants (paper protocol split, D-032).
+# Variants: the four paper schemes (paper-faithful, MVAPICH2 defaults otherwise)
+# and the same four with our tunings (RNR 0.01 ms, local mempolicy, malloc
+# retention); Optimal also with async (pf3) and no (pf0) prefetch.
 #
 # Submit from the repository root:  qsub cluster_scripts/11_mpi_odp_variants.pbs
 # Results: /home/student4/.pbs_route/output/odp_results/mpivar_<JOBID>/ (D-022)
@@ -22,7 +24,7 @@
 #PBS -N odp_mpivar
 #PBS -q workq
 #PBS -l nodes=2:ppn=40
-#PBS -l walltime=00:45:00
+#PBS -l walltime=00:50:00
 #PBS -j oe
 
 set -u
@@ -70,8 +72,10 @@ run() {   # run <tag> <env...> -- <program and args>
     grep -h "^MV2_ODP_STATS" "$OUT/$_tag.txt" | sed 's/^/   /'
 }
 
-COMMON="MV2_USE_RDMA_FAST_PATH=0 MV2_USE_SRQ=0 MV2_ODP_STATS=1 MV2_SHOW_ENV_INFO=0 MV2_ENABLE_AFFINITY=0 MV2_SUPPRESS_JOB_STARTUP_PERFORMANCE_WARNING=1 MV2_USE_RDMA_CM=0 MV2_USE_ZCOPY_BCAST=0 MV2_USE_ZCOPY_REDUCE=0"
-VARIANTS="pin_rnr12 pin_rnr12_mpl explicit_rnr1_mpl basic_rnr12_mpl basic_rnr1_mpl           optimal_rnr12_mpl optimal_rnr1_mpl optimal_pf3_rnr1_mpl optimal_pf3_rnr1_mpl_mma           optimal_pf0_rnr1_mpl"
+# Paper protocol split (D-032): eager <= 16 KB, rendezvous above, 16 KB packets
+# (MVAPICH2 2.3.7 picks 128 KB on Connect-IB; the paper shows the split at 16 KB)
+COMMON="MV2_USE_RDMA_FAST_PATH=0 MV2_USE_SRQ=0 MV2_ODP_STATS=1 MV2_SHOW_ENV_INFO=0 MV2_ENABLE_AFFINITY=0 MV2_SUPPRESS_JOB_STARTUP_PERFORMANCE_WARNING=1 MV2_USE_RDMA_CM=0 MV2_USE_ZCOPY_BCAST=0 MV2_USE_ZCOPY_REDUCE=0 MV2_IBA_EAGER_THRESHOLD=16384 MV2_VBUF_TOTAL_SIZE=16384"
+VARIANTS="pin explicit basic optimal pin_rnr1_mpl_mma explicit_rnr1_mpl_mma basic_rnr1_mpl_mma optimal_rnr1_mpl_mma optimal_pf3_rnr1_mpl_mma optimal_pf0_rnr1_mpl_mma"
 echo "variants: $VARIANTS" | tee "$OUT/variants.txt"
 for v in $VARIANTS; do
     case $v in
