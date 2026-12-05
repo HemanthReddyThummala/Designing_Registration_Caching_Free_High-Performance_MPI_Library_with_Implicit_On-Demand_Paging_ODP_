@@ -9,7 +9,7 @@
 #==============================================================================
 #PBS -N odp_npbvarA
 #PBS -q workq
-#PBS -l nodes=4:ppn=20
+#PBS -l nodes=4:ppn=40
 #PBS -l walltime=00:45:00
 #PBS -j oe
 RESULTS_NAME=npbvarA

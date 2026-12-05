@@ -9,7 +9,7 @@
 #==============================================================================
 #PBS -N odp_zsrdiag
 #PBS -q workq
-#PBS -l nodes=2:ppn=20
+#PBS -l nodes=2:ppn=40
 #PBS -l walltime=00:15:00
 #PBS -j oe
 
@@ -29,6 +29,7 @@ echo "===== job start $(date) on $(hostname); id=$(id -un); repo=$REPO_ROOT"
 results_init zsrdiag || exit 1
 start_job_log
 echo "nodes: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ')"
+node_sharing_check
 
 [ -x "$MPI/bin/mpiexec" ] || { echo "STOPPING: $MPI/bin/mpiexec not found (build not finished?)"; exit 1; }
 export PATH="$MPI/bin:$PATH"

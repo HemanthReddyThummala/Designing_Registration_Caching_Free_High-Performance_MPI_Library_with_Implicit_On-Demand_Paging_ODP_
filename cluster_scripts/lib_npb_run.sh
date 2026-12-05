@@ -25,6 +25,7 @@ echo "===== job start $(date) on $(hostname); id=$(id -un); repo=$REPO_ROOT"
 results_init "$RESULTS_NAME" || exit 1
 start_job_log
 echo "nodes: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ')"
+node_sharing_check
 [ -x "$MPI/bin/mpiexec" ] || { echo "STOPPING: $MPI/bin/mpiexec not found"; exit 1; }
 [ -d "$NPB" ] || { echo "STOPPING: NPB binaries not found in $NPB"; exit 1; }
 export PATH="$MPI/bin:$PATH"

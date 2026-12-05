@@ -229,3 +229,17 @@ start_job_log() {
         exec >> "$OUT/job_log.txt" 2>&1
     fi
 }
+
+# node_sharing_check: print, for every node of this job, the PBS jobs running on
+# it (read-only pbsnodes query). Our measurement jobs request whole nodes
+# (ppn=40 = all PBS cpus) so nothing else should appear; if another job id
+# shows up, the timings of this job are not trustworthy (see D-031).
+node_sharing_check() {
+    _me=${PBS_JOBID:-none}
+    for _n in $(sort -u "$PBS_NODEFILE"); do
+        _jobs=$(/opt/pbs/bin/pbsnodes "${_n%%.*}" 2>/dev/null | grep "jobs =" | tr ',' '\n' | sed -e 's/.*= *//' -e 's/ //g' -e 's#/.*##' | sort -u | tr '\n' ' ')
+        _other=$(echo "$_jobs" | tr ' ' '\n' | grep -v -x -F "$_me" | grep -v '^$' | tr '\n' ' ')
+        if [ -n "$_other" ]; then echo "NODE SHARING WARNING: $_n also runs: $_other"
+        else echo "node $_n: exclusive (jobs: $_jobs)"; fi
+    done
+}
