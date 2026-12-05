@@ -46,7 +46,7 @@ if ! grep -q -w pbs "$OUT/hydra_info.txt"; then
     echo "STOPPING: hydra was built without the PBS launcher - would need ssh."; exit 1
 fi
 
-NPB=/home/student4/BT2024105/mpi_work/npb/NPB3.4.2/NPB3.4-MPI/bin
+NPB=/home/student4/BT2024105/mpi_work/npb/bin
 [ -d "$NPB" ] || { echo "STOPPING: NPB binaries not found in $NPB"; exit 1; }
 NP=${NP:-64}; PPN=${PPN:-16}; CLASS=${CLASS:-A}
 BMS=${BMS:-"cg ep ft is mg lu sp bt"}

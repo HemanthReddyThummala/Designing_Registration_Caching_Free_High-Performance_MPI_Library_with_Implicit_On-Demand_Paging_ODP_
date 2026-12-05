@@ -7,7 +7,7 @@
 #
 # Login node, student4, user space only. Writes only inside WORKDIR/npb.
 # NPB 3.4 takes the number of processes at run time, so one binary per
-# benchmark and class is enough: bin/<bm>.<class>.x
+# benchmark and class is enough: WORKDIR/npb/bin/<bm>.<class>.x
 #   CLASSES (default "A B C"), BENCHMARKS (default "cg ep ft is mg lu sp bt")
 # The tarball has no published checksum: its sha256 is recorded on the first
 # download (npb/NPB3.4.2.tar.gz.sha256) and checked on every later run.
@@ -73,6 +73,11 @@ for b in $BENCHMARKS; do
     for c in $CLASSES; do echo "$b $c" >> config/suite.def; done
 done
 nice -n 19 make suite > "$WORK/npb/build.log" 2>&1 || { tail -30 "$WORK/npb/build.log"; echo "ERROR: NPB build failed"; exit 1; }
-ls -l bin/
-n=$(ls bin/*.x 2>/dev/null | wc -l)
-echo "NPB BUILD OK: $n binaries in $WORK/npb/$VER/NPB3.4-MPI/bin"
+# The tarball's directories are mode 700, which the PBS job account cannot enter.
+# Instead of changing permissions we copy the binaries into a NEW folder that is
+# created with the normal umask (readable like mpi_work/install).
+rm -rf "$WORK/npb/bin"; mkdir -p "$WORK/npb/bin"
+cp bin/*.x "$WORK/npb/bin/"
+ls -l "$WORK/npb/bin"
+n=$(ls "$WORK/npb/bin"/*.x 2>/dev/null | wc -l)
+echo "NPB BUILD OK: $n binaries in $WORK/npb/bin"
