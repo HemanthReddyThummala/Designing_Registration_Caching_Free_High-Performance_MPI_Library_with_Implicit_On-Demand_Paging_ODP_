@@ -16,6 +16,10 @@
 #PBS -j oe
 RESULTS_NAME=g500smoke
 KIND=graph500; EDGEFACTOR=16
+# MVAPICH2 builds its 2-level (shared-memory) communicators lazily inside
+# MPI_Ibarrier with a blocking Allreduce; with AML polling MPI_Testany this
+# deadlocks on >= 2 nodes (job 17, stacks). All schemes: shmem collectives off.
+EXTRA_ENV="MV2_USE_SHMEM_COLL=0"
 NP=64; PPN=16; REPS=1
 BMS="20 22"
 VARIANTS="pin explicit basic optimal"

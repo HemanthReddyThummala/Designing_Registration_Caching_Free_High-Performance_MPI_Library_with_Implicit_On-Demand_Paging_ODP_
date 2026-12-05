@@ -1,8 +1,9 @@
 #!/bin/bash
 #==============================================================================
 # 16_awp_smoke.pbs - AWP-ODC-OS CPU version (paper Sec. V-C, Fig. 12: AWP-ODC)
-#     with the four paper schemes: correctness smoke at 64 ranks (4 nodes x 16,
-#     8 x 8 decomposition), 256^3 grid, 100 time steps, explosive point source.
+#     with the four paper schemes: correctness smoke at 32 ranks x 2 OpenMP
+#     threads (4 nodes x 8 ranks; AWP needs >= 2 threads: 1 manager + compute;
+#     8 x 4 decomposition), 256^3 grid, 100 time steps, explosive point source.
 #     Correctness: rank 0's per-step velocity record (CHKP) must be
 #     byte-identical to the Pin-down run (deterministic stencil code). ~10 min.
 #     Note: AWP-ODC-OS (open-source CPU code) is the same code family as the
@@ -17,8 +18,8 @@
 #PBS -l walltime=00:30:00
 #PBS -j oe
 RESULTS_NAME=awpsmoke
-KIND=awp; AWP_PX=8; AWP_PY=8; AWP_STEPS=100; AWP_NST=50
-NP=64; PPN=16; REPS=1
+KIND=awp; AWP_PX=8; AWP_PY=4; AWP_OMP=2; AWP_STEPS=100; AWP_NST=50
+NP=32; PPN=8; REPS=1
 BMS="256"
 VARIANTS="pin explicit basic optimal"
 DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_

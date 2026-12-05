@@ -3,7 +3,7 @@
 #   RESULTS_NAME  results folder prefix (odp_results/<name>_<JOBID>)
 #   NP PPN        MPI processes and processes per node
 #   CLASS BMS     NPB class and benchmark list
-#   VARIANTS      variant names <scheme>[_pf<N>][_rnr<N>][_mpl][_mma][_fin] (see job 11)
+#   VARIANTS      variant names <scheme>[_pf<N>][_rnr<N>][_mpl][_mma][_fin][_nvp] (see job 11)
 #   REPS          repetitions per (variant, benchmark)
 #   KIND          npb (default) or graph500: then BMS is a list of SCALEs and
 #                 the program is graph500_reference_bfs SCALE ${EDGEFACTOR:-16}
@@ -45,7 +45,11 @@ if [ "$KIND" = graph500 ]; then
     [ -x "$G500" ] || { echo "STOPPING: $G500 not found"; exit 1; }
 elif [ "$KIND" = awp ]; then
     [ -x "$AWP" ] || { echo "STOPPING: $AWP not found"; exit 1; }
-    export OMP_NUM_THREADS=1
+    # AWP uses thread 0 as manager and OMP_NUM_THREADS-1 compute threads (job
+    # 35268: 1 thread = nothing computed) -> 2 threads per rank, no core
+    # binding by MVAPICH2 (it would put both threads on one core)
+    export OMP_NUM_THREADS=${AWP_OMP:-2}
+    EXTRA_ENV="${EXTRA_ENV:-} OMP_NUM_THREADS=${AWP_OMP:-2} MV2_ENABLE_AFFINITY=0"
 else
     [ -d "$NPB" ] || { echo "STOPPING: NPB binaries not found in $NPB"; exit 1; }
 fi
@@ -53,11 +57,11 @@ export PATH="$MPI/bin:$PATH"
 export LD_LIBRARY_PATH="$MPI/lib:${LD_LIBRARY_PATH:-}"
 mpiexec -info 2>&1 | grep -i -E "Launchers available" | tee "$OUT/hydra_info.txt"
 grep -q -w pbs "$OUT/hydra_info.txt" || { echo "STOPPING: no PBS launcher"; exit 1; }
-echo "KIND=$KIND NP=$NP PPN=$PPN CLASS=${CLASS:-} BMS=$BMS REPS=$REPS EAGER16=${EAGER16:-1}" | tee "$OUT/variants.txt"
+echo "KIND=$KIND NP=$NP PPN=$PPN CLASS=${CLASS:-} BMS=$BMS REPS=$REPS EAGER16=${EAGER16:-1} EXTRA_ENV=${EXTRA_ENV:-}" | tee "$OUT/variants.txt"
 
 # EAGER16=1 (default): paper protocol split, eager <= 16 KB (D-032)
 if [ "${EAGER16:-1}" = 1 ]; then _e16=" MV2_IBA_EAGER_THRESHOLD=16384 MV2_VBUF_TOTAL_SIZE=16384"; else _e16=""; fi
-COMMON="MV2_DEBUG_CORESIZE=0 MV2_USE_RDMA_FAST_PATH=0 MV2_USE_SRQ=0 MV2_ODP_STATS=1 MV2_SHOW_ENV_INFO=0 MV2_SUPPRESS_JOB_STARTUP_PERFORMANCE_WARNING=1 MV2_USE_RDMA_CM=0 MV2_USE_ZCOPY_BCAST=0 MV2_USE_ZCOPY_REDUCE=0$_e16"
+COMMON="MV2_DEBUG_CORESIZE=0 MV2_USE_RDMA_FAST_PATH=0 MV2_USE_SRQ=0 MV2_ODP_STATS=1 MV2_SHOW_ENV_INFO=0 MV2_SUPPRESS_JOB_STARTUP_PERFORMANCE_WARNING=1 MV2_USE_RDMA_CM=0 MV2_USE_ZCOPY_BCAST=0 MV2_USE_ZCOPY_REDUCE=0$_e16 ${EXTRA_ENV:-}"
 
 variant_env() {   # variant_env <name> -> sets ENV, returns 1 if unknown
     case $1 in
@@ -73,6 +77,7 @@ variant_env() {   # variant_env <name> -> sets ENV, returns 1 if unknown
             rnr[0-9]*) ENV="$ENV MV2_DEFAULT_MIN_RNR_TIMER=${tok#rnr}" ;;
             mpl)       ENV="$ENV MV2_ODP_MEMPOLICY=local" ;;
             fin)       ENV="$ENV MV2_ODP_ZSR_FIN=1" ;;
+            nvp)       ENV="$ENV MV2_ODP_PREFETCH=0" ;;
             mma)       ENV="$ENV MALLOC_MMAP_MAX_=0 MALLOC_TRIM_THRESHOLD_=-1" ;;
         esac
     done

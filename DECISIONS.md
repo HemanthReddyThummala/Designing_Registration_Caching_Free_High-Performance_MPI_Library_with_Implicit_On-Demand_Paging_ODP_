@@ -251,6 +251,16 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
 - **Decision:** the default Optimal (`MV2_ODP_ZSR_FIN=0`) completes the receive on the IB RECV completion and the send on the IB SEND completion (RC ack = data is placed). Both run MVAPICH2's own completion code locally (`MPIDI_CH3_Rendezvous_rput_finish`, and the same steps as the FIN-send completion handler). `MV2_ODP_ZSR_FIN=1` (variant token `fin`) keeps the earlier design for comparison. Optimal results from jobs 35252, 35253 and 35259 were obtained with the FIN design.
 - **Placement:** only compute00/05/07 report 40 cpus; the others report 20. So `nodes=4:ppn=40` (job 35260) could never start; it was deleted (qdel, our own job). All jobs now use `select=N:ncpus=20:mpiprocs=20` + `place=scatter:excl` (whole nodes on any node type), and `node_sharing_check` still logs the jobs on each node.
 
+## D-035 (2026-12-05): Prefetch of pre-allocated vbuf regions under implicit ODP (fidelity gap)
+- **Finding:** in NPB class A (job 35263) Basic stays very slow even with our OS variants (FT 179 s vs Pin-down 0.37 s), with ~126 000 HCA page faults and almost no invalidations. In Basic the HCA touches only MVAPICH2's vbufs, which MVAPICH2 allocates at MPI_Init and grows at run time. Our patch put them on the implicit key but never prefetched them, so every first HCA access to a vbuf page faulted (receive side: RNR NAK and retry).
+- **Paper:** eager/packetized buffers are pre-allocated at MPI_Init (Sec. IV-C), and "we are reusing the same design [7] to pre-fetch communication buffers to avoid page faults" (Sec. IV-A).
+- **Decision:** `allocate_vbuf_pool` prefetches each new vbuf region under implicit ODP (`mv2_odp_prefetch_vbuf_region`); `MV2_ODP_PREFETCH=0` (variant token `nvp`) disables it, for the ablation. `MV2_ODP_STATS` prints `vbuf_prefetch_kb`. Results before this change (jobs ≤ 35268) are the `nvp` behaviour.
+
+## D-036 (2026-12-05): Application run settings (Graph500, AWP-ODC-OS) — same for all schemes
+- **Graph500 3.0.0:** hangs on ≥ 2 nodes with every scheme (job 35264). Stacks from job 17: MVAPICH2 creates its two-level shared-memory communicator lazily inside `MPI_Ibarrier` (a blocking `MPI_Allreduce`), while AML's barrier polls `MPI_Testany` → deadlock. It is not related to ODP: it works on 1 node. **Setting for all schemes:** `MV2_USE_SHMEM_COLL=0`.
+- **AWP-ODC-OS:** (1) every rank opens `input/media.<rank>` even with `MEDIASTART=0` (homogeneous medium, values hard-coded) and crashes without it (job 35265; 4.6 GB of core dumps, removed by job 98) → sparse placeholder files, core dumps off (`MV2_DEBUG_CORESIZE=0`); (2) thread 0 is a manager and `OMP_NUM_THREADS − 1` threads compute, so with 1 thread nothing is computed (job 35268: 3.5 µs/step, all-zero record) → 2 threads per rank, 32 ranks (8 × 4) on 4 nodes, `MV2_ENABLE_AFFINITY=0`.
+- **Correctness criteria:** Graph500 built-in BFS validation; AWP: rank 0's per-step velocity record must be non-zero and byte-identical to the Pin-down run.
+
 ## Known differences from the paper (so far)
 | Aspect | Paper | Ours | Effect |
 |---|---|---|---|

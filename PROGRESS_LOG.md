@@ -277,3 +277,9 @@ Newest entries at the bottom. Never delete old entries.
 - Gap found: our Optimal used a FIN message; the paper does not → patch `0e61e95` (no-FIN default, `fin` variant), MVAPICH2 rebuilt (BUILD OK).
 - Job 35260 could never start (4 × 40 cpus requested; only 3 nodes have 40) → deleted; all jobs now use exclusive placement (D-034).
 - Submitted job 35262 (job 14: FIN vs no-FIN Optimal, with prefetch modes).
+- **Job 35262 (job 14)** analysed → `reports/JOB_35262_ZSR_COMPLETION.md`: no-FIN Optimal PASS; the Optimal gap, the 1 MB bump, the 64-buffer slowdown and the prefetch overhead each have a measured cause (blocking prefetch, RNR timer, OS invalidations); with variants Optimal is 1.00–1.04× Pin-down from 256 KB.
+- **Job 35263 (job 12, NPB class A, 64 ranks, 10 variants):** 80/80 verification SUCCESSFUL (incl. no-FIN Optimal). Times (s) for Pin-down / Basic / Optimal: FT 0.35 / 157.5 / 16.9, IS 0.20 / 17.9 / 21.6, LU 5.5 / 24.9 / 25.6. Tuned variants cut LU to 5.0 (Basic) and 6.8 (Optimal pf3) but not FT/IS (126 k faults, almost no invalidations) → D-035.
+- **Pinned memory (Fig. 13 style, sum over 64 processes, class A):** Pin-down 715–3 783 MB (`pinned_bytes_peak`), Explicit-ODP similar (vbufs and user buffers), Basic/Optimal 0 MB.
+- **Graph500 smoke 35264:** hang on ≥ 2 nodes → job 17 (35267) stacks → D-036. **AWP smoke 35265:** crash (missing per-rank mesh files), core dumps removed by job 98 (35266); rerun 35268 ran but computed nothing (1 OpenMP thread) → D-036.
+- **Patch:** prefetch of vbuf regions under implicit ODP (D-035), token `nvp`.
+

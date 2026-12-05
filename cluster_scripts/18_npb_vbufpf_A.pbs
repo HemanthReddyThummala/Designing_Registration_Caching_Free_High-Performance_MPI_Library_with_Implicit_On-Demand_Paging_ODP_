@@ -1,0 +1,25 @@
+#!/bin/bash
+#==============================================================================
+# 18_npb_vbufpf_A.pbs - NPB class A, 64 ranks (4 nodes x 16): effect of the
+#     paper-faithful prefetch of the pre-allocated vbuf regions under implicit
+#     ODP (D-035) on Basic and Optimal; _nvp = without it (behaviour before
+#     D-035). Paper schemes and our tuned variants. Eager threshold 16 KB
+#     (D-032). ~40 min. Variant syntax: cluster_scripts/lib_npb_run.sh / job 11.
+# Submit from the repository root:  qsub cluster_scripts/18_npb_vbufpf_A.pbs
+# Results: /home/student4/.pbs_route/output/odp_results/npbvbufA_<JOBID>/ (D-022)
+#==============================================================================
+#PBS -N odp_npbvbufA
+#PBS -q workq
+#PBS -l select=4:ncpus=20:mpiprocs=20
+#PBS -l place=scatter:excl
+#PBS -l walltime=01:15:00
+#PBS -j oe
+RESULTS_NAME=npbvbufA
+NP=64; PPN=16; CLASS=A; REPS=1
+BMS="cg ep ft is mg lu sp bt"
+VARIANTS="pin basic basic_nvp optimal optimal_nvp basic_rnr1_mpl_mma basic_rnr1_mpl_mma_nvp optimal_pf3_rnr1_mpl_mma optimal_pf3_rnr1_mpl_mma_nvp"
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    [ -f "$cand/cluster_scripts/lib_npb_run.sh" ] && { . "$cand/cluster_scripts/lib_npb_run.sh"; exit 0; }
+done
+echo "ERROR: lib_npb_run.sh not found"; exit 1

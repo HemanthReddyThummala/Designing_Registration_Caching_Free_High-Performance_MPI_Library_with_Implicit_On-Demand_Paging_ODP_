@@ -52,10 +52,10 @@ index fdbe416..a8dab33 100644
      lock_dreg();
  #endif /* !defined(DISABLE_PTMALLOC) */
 diff --git a/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c b/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
-index 3a18426..0f512ad 100644
+index 3a18426..3c3ea23 100644
 --- a/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
 +++ b/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
-@@ -27,9 +27,629 @@ do {                                                          \
+@@ -27,9 +27,644 @@ do {                                                          \
  
  extern int g_atomics_support;
  
@@ -90,6 +90,7 @@ index 3a18426..0f512ad 100644
 +static unsigned long mv2_odp_n_real_reg = 0;      /* real ibv registrations       */
 +static unsigned long mv2_odp_n_implicit_ret = 0;  /* calls served by implicit key */
 +static unsigned long mv2_odp_n_prefetch = 0, mv2_odp_n_prefetch_fail = 0;
++static unsigned long mv2_odp_vbuf_pf_bytes = 0;   /* vbuf regions prefetched */
 +/* ZSR (Implicit-ODP-Optimal) state, see below */
 +int mv2_zsr_enabled = 0;
 +static unsigned long mv2_zsr_n_send = 0, mv2_zsr_n_recv_posted = 0, mv2_zsr_n_recv_done = 0;
@@ -209,7 +210,7 @@ index 3a18426..0f512ad 100644
 +            "implicit_returns=%lu dreg_bypassed=%lu prefetches=%lu prefetch_failures=%lu dreg_cache_hits=%lu "
 +            "dreg_cache_misses=%lu pinned_bytes_peak=%ld vmpin_kb_peak=%ld vmpin_kb_exit=%ld "
 +            "zsr=%d zsr_sends=%lu zsr_recvs_posted=%lu zsr_recvs_done=%lu zsr_pf_mode=%d "
-+            "pf_async_done=%lu pf_async_dropped=%lu mempolicy=%d%s\n",
++            "pf_async_done=%lu pf_async_dropped=%lu mempolicy=%d vbuf_prefetch_kb=%lu%s\n",
 +            host, (int) getpid(),
 +            mv2_odp_mode == 2 ? "implicit" : mv2_odp_mode == 1 ? "explicit" : "pin",
 +            mv2_odp_n_register, mv2_odp_n_real_reg, mv2_odp_n_implicit_ret, mv2_odp_dreg_bypass,
@@ -217,7 +218,8 @@ index 3a18426..0f512ad 100644
 +            dreg_stat_cache_hit, dreg_stat_cache_miss,
 +            mv2_odp_pinned_peak, mv2_odp_vmpin_peak, mv2_odp_vmpin_kb(),
 +            mv2_zsr_enabled, mv2_zsr_n_send, mv2_zsr_n_recv_posted, mv2_zsr_n_recv_done,
-+            mv2_zsr_enabled ? mv2_zsr_prefetch : -1, mv2_pf_async_done, mv2_pf_async_dropped, mv2_odp_mempolicy, ctr);
++            mv2_zsr_enabled ? mv2_zsr_prefetch : -1, mv2_pf_async_done, mv2_pf_async_dropped, mv2_odp_mempolicy,
++            mv2_odp_vbuf_pf_bytes >> 10, ctr);
 +}
 +
 +int mv2_odp_get_mode(void)
@@ -302,6 +304,19 @@ index 3a18426..0f512ad 100644
 +    ++mv2_odp_n_prefetch;
 +    if (ibv_exp_prefetch_mr(mr, &p)) { ++mv2_odp_n_prefetch_fail; return -1; }
 +    return 0;
++}
++
++/* Paper Sec. IV-A/C: the eager/packetized intermediate buffers are
++ * pre-allocated (at MPI_Init, and when MVAPICH2 grows a pool) and the library
++ * "reuses the same design to pre-fetch communication buffers to avoid page
++ * faults" ([7]). Under implicit ODP the vbuf region is covered by the
++ * whole-address-space key but its pages are not yet mapped in the HCA, so the
++ * first HCA access to every vbuf would page-fault (receive side: RNR NAK).
++ * MV2_ODP_PREFETCH=0 disables it (ablation). */
++void mv2_odp_prefetch_vbuf_region(struct ibv_mr *mr, void *buf, size_t len)
++{
++    if (mv2_odp_get_mode() != 2 || !mv2_odp_prefetch || !mr || len == 0) return;
++    if (mv2_odp_prefetch_range(mr, buf, len) == 0) mv2_odp_vbuf_pf_bytes += len;
 +}
 +
 +/* Asynchronous prefetch (our variant, MV2_ODP_ZSR_PREFETCH=3). The paper
@@ -685,7 +700,7 @@ index 3a18426..0f512ad 100644
  
      if (g_atomics_support) {
          mr = ibv_ops.reg_mr(mv2_MPIDI_CH3I_RDMA_Process.ptag[hca_num], buf, len,
-@@ -40,6 +660,7 @@ struct ibv_mr * register_memory(void * buf, size_t len, int hca_num)
+@@ -40,6 +675,7 @@ struct ibv_mr * register_memory(void * buf, size_t len, int hca_num)
              IBV_ACCESS_LOCAL_WRITE | IBV_ACCESS_REMOTE_WRITE |
              IBV_ACCESS_REMOTE_READ);
      }
@@ -693,7 +708,7 @@ index 3a18426..0f512ad 100644
      DEBUG_PRINT("register return mr %p, buf %p, len %d\n", mr, buf, len);
      return mr;
  }
-@@ -48,6 +669,10 @@ int deregister_memory(struct ibv_mr * mr)
+@@ -48,6 +684,10 @@ int deregister_memory(struct ibv_mr * mr)
  {
      int ret;
  
@@ -743,10 +758,10 @@ index 0f00452..57c2410 100644
          mem_handle[i]  = (struct ibv_mr *) register_memory(buffer, size, i);
  
 diff --git a/src/mpid/ch3/channels/mrail/src/gen2/rdma_impl.h b/src/mpid/ch3/channels/mrail/src/gen2/rdma_impl.h
-index 8c80805..7b7a061 100644
+index 8c80805..91f424f 100644
 --- a/src/mpid/ch3/channels/mrail/src/gen2/rdma_impl.h
 +++ b/src/mpid/ch3/channels/mrail/src/gen2/rdma_impl.h
-@@ -486,6 +486,20 @@ struct process_init_info *alloc_process_init_info(int pg_size, int num_rails);
+@@ -486,6 +486,21 @@ struct process_init_info *alloc_process_init_info(int pg_size, int num_rails);
  void free_process_init_info(struct process_init_info *, int pg_size);
  struct ibv_mr * register_memory(void *, size_t len, int hca_num);
  int deregister_memory(struct ibv_mr * mr);
@@ -755,6 +770,7 @@ index 8c80805..7b7a061 100644
 +struct ibv_mr *mv2_odp_implicit_mr(struct ibv_pd *pd, int hca_num);
 +int mv2_odp_is_implicit_mr(struct ibv_mr *mr);
 +int mv2_odp_prefetch_range(struct ibv_mr *mr, void *buf, size_t len);
++void mv2_odp_prefetch_vbuf_region(struct ibv_mr *mr, void *buf, size_t len);
 +void mv2_odp_account_pinned(long delta_bytes);
 +/* NHPC ZSR = Implicit-ODP-Optimal zero-copy send/recv rendezvous (ibv_priv.c) */
 +extern int mv2_zsr_enabled;
@@ -768,7 +784,7 @@ index 8c80805..7b7a061 100644
  int rdma_open_hca(struct mv2_MPIDI_CH3I_RDMA_Process_t *proc);
  int rdma_find_active_port(struct ibv_context *context, struct ibv_device *ib_dev, int *hca_rate, uint8_t *link_type, uint16_t *sm_lid);
 diff --git a/src/mpid/ch3/channels/mrail/src/gen2/vbuf.c b/src/mpid/ch3/channels/mrail/src/gen2/vbuf.c
-index 30463e3..7a0bf5b 100644
+index 30463e3..342d5b0 100644
 --- a/src/mpid/ch3/channels/mrail/src/gen2/vbuf.c
 +++ b/src/mpid/ch3/channels/mrail/src/gen2/vbuf.c
 @@ -179,6 +179,7 @@ void deallocate_vbufs(int hca_num)
@@ -792,7 +808,7 @@ index 30463e3..7a0bf5b 100644
              region->mem_handle[i] = ibv_ops.reg_mr(ptag_save[i], vbuf_buffer,
                      nvbufs * buf_size, IBV_ACCESS_LOCAL_WRITE | IBV_ACCESS_REMOTE_WRITE |
                      IBV_ACCESS_REMOTE_ATOMIC );
-@@ -508,7 +513,10 @@ int allocate_vbuf_pool(vbuf_pool_t *rdma_vbuf_pool, int nvbufs)
+@@ -508,7 +513,13 @@ int allocate_vbuf_pool(vbuf_pool_t *rdma_vbuf_pool, int nvbufs)
          }
          if (!region->mem_handle[i]) {
              fprintf(stderr, "[%s %d] Cannot register vbuf region\n", __FILE__, __LINE__);
@@ -801,6 +817,9 @@ index 30463e3..7a0bf5b 100644
 +        }
 +        if (mv2_odp_get_mode() != 2) {        /* NHPC: pinned vbuf region */
 +            mv2_odp_account_pinned((long) nvbufs * buf_size);
++        } else {                              /* NHPC: prefetch (paper IV-A) */
++            mv2_odp_prefetch_vbuf_region(region->mem_handle[i], vbuf_buffer,
++                                         (size_t) nvbufs * buf_size);
          }
      }
  

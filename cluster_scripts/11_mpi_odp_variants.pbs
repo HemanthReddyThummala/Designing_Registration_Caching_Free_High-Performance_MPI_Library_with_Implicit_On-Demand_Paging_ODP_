@@ -9,6 +9,8 @@
 #   rnrN    MV2_DEFAULT_MIN_RNR_TIMER=N (default 12 = 0.64 ms; 1 = 0.01 ms)
 #   mpl     MV2_ODP_MEMPOLICY=local (explicit local memory policy: the kernel's
 #           NUMA balancing then skips the process; per-process, no system change)
+#   nvp     MV2_ODP_PREFETCH=0: no prefetch of the pre-allocated vbuf regions
+#           under implicit ODP (ablation of D-035; before D-035 the default)
 #   fin     MV2_ODP_ZSR_FIN=1: Optimal completes with an MVAPICH2 FIN message
 #           after the IB SEND (our first design, before D-034); default is the
 #           paper design (no FIN: both sides complete on their own IB completion)
@@ -95,6 +97,7 @@ for v in $VARIANTS; do
             rnr[0-9]*) ENV="$ENV MV2_DEFAULT_MIN_RNR_TIMER=${tok#rnr}" ;;
             mpl)       ENV="$ENV MV2_ODP_MEMPOLICY=local" ;;
             fin)       ENV="$ENV MV2_ODP_ZSR_FIN=1" ;;
+            nvp)       ENV="$ENV MV2_ODP_PREFETCH=0" ;;
             mma)       ENV="$ENV MALLOC_MMAP_MAX_=0 MALLOC_TRIM_THRESHOLD_=-1" ;;
         esac
     done
