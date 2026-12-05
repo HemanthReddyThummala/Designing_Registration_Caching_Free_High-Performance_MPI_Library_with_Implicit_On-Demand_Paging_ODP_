@@ -224,6 +224,28 @@ Each decision: what, why, alternatives, why rejected. Never delete old entries �
 - **Reporting:** "Optimal without prefetch" is our diagnostic ablation, never the paper's design. Verdicts per claim are in `reports/JOB_35252_MPI_RESULTS.md` §6.
 - **Alternative rejected:** more repetitions/longer runs — repetitions already agree within ~2 %; extra node-hours would not change the verdicts.
 
+## D-030 (2026-12-05): Applications — NPB 3.4.2, Graph500 3.0.0, AWP-ODC-OS (CPU) investigation
+- **NPB 3.4.2** (MPI, official NASA tarball, sha256 recorded on first download): built by `mpi/build_npb.sh` for CG, EP, FT, IS, MG, LU, SP, BT, classes A/B/C (process count chosen at run time). **Compatibility fix:** gfortran 4.8.5 has no `ieee_arithmetic` module; NPB uses it only for `ieee_is_nan()` in result verification, replaced by the equivalent IEEE test `x /= x` (no `-ffast-math`); kernels unchanged. Binaries are copied to `mpi_work/npb/bin` (umask-readable) because the tarball's directories are mode 700 and the job account cannot enter them — copying instead of chmod (permission rule).
+- **Graph500 3.0.0** (official reference, GitHub tag `graph500-3.0.0`): its BFS uses the AML layer with per-node aggregation, which matches the paper's description ("root processes per node receive random messages"). Built by `mpi/build_graph500.sh` (`graph500_reference_bfs`).
+- **AWP-ODC:** the public AWP-ODC-OS `master` is GPU-only (CUDA). Its `develop` branch (commit 436cc94) contains a CPU version (C++11, MPI + OpenMP, `cpu_vanilla` kernels, 2-D pX×pY decomposition, homogeneous medium via MEDIASTART=0). The paper's 8×4×4 3-D grid suggests the older closed CPU code; the open CPU version is the same code family but **not identical** — results will be labelled "AWP-ODC-OS (CPU, develop)". Build pending.
+
+## D-031 (2026-12-05): Whole-node job requests; jobs 35256/35257 invalid for timing
+- **Finding:** PBS reports 40 cpus per node (hyperthreads) with `sharing = default_shared`; jobs requesting `ppn=20` can share a node. Jobs 35256 (micro variants) and 35257 (NPB variants) both ran on compute00 → their timings and node-wide counters are contaminated (Pin-down even showed ODP faults from the other job). Their correctness results (all PASS/SUCCESSFUL) remain valid.
+- **Decision:** all measurement jobs request whole nodes (`ppn=40`) and log the jobs present on each node at start (`node_sharing_check`, read-only `pbsnodes`). Earlier measurement jobs (34026–34030, 35252, 35253, 35255) ran without overlapping jobs.
+
+## D-032 (2026-12-05): Paper protocol split — 16 KB eager threshold for all schemes
+- **Finding (job 35258):** MVAPICH2 2.3.7 on Connect-IB uses `MV2_IBA_EAGER_THRESHOLD = 131072`, so messages ≤ 128 KB are eager and never use the rendezvous designs (Basic packetized / Optimal zero-copy). In NPB class A at 64 ranks Optimal therefore sent **0** zero-copy messages and behaved exactly like Basic.
+- **Paper:** Fig. 11 — "all schemes achieve the same performance for message sizes smaller than 16K bytes"; Basic deviates from 16 KB → the paper's split is ~16 KB (also typical in MVAPICH2's own EDR tuning tables, 16–20 KB vbufs).
+- **Decision:** from job 35259 on, all schemes use `MV2_IBA_EAGER_THRESHOLD=16384 MV2_VBUF_TOTAL_SIZE=16384`. Jobs 35252/35253 (128 KB default) are kept as an additional data point, clearly labelled.
+
+## D-033 (2026-12-05): Improvement variants (never replacing the paper design)
+Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is always run alongside:
+- `rnr1` — `MV2_DEFAULT_MIN_RNR_TIMER=1` (0.01 ms instead of 0.64 ms). Paper Fig. 6 "Implicit-ODP-Tuned" uses a smaller RNR timer; job 35253: Optimal 1 MB 2.04× → 1.65×, Basic 4 MB 1.24× → 1.06× of Pin-down.
+- `pf2` — sender prefetch at RTS time; `pf3` — the paper's prefetch points but asynchronous (helper thread), because `ibv_exp_prefetch_mr` blocks on this driver while the paper assumes "an asynchronous verbs-level call"; `pf0` — no prefetch. Job 35253: pf3 best (1.02–1.10× at 1–4 MB).
+- `mpl` — `MV2_ODP_MEMPOLICY=local`: per-process explicit local memory policy (`set_mempolicy`), which makes the kernel's NUMA balancing skip the process; counters in job 35253 show ~1 invalidation/s (NUMA-balancing scan period) for ODP schemes only.
+- `mma` — `MALLOC_MMAP_MAX_=0 MALLOC_TRIM_THRESHOLD_=-1` (standard malloc settings read by MVAPICH2's allocator): freed memory is not unmapped, so frees do not invalidate implicit-ODP pages (NPB FT: ~57 000 invalidations/node in 20 s without it).
+- Node-wide ODP/HCA counters are printed per run (`node_*` in `MV2_ODP_STATS`).
+
 ## Known differences from the paper (so far)
 | Aspect | Paper | Ours | Effect |
 |---|---|---|---|

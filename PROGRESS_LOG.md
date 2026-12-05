@@ -262,3 +262,13 @@ Newest entries at the bottom. Never delete old entries.
   - Partially reproduced: Basic vs Optimal (Optimal better bandwidth at 1–4 MB, worse latency); first-iteration cost (Basic 2× at 4 KB, small elsewhere).
   - Open (unproven): 1 MB outlier for all implicit variants and slow 64-buffer runs for ODP variants (incl. Explicit-ODP at 256 KB–1 MB) fit repeated invalidations (NUMA balancing, D-026).
 
+## 2026-12-05 (evening) — "maximum faithful reproduction" mandate: audit, diagnosis, applications (assistant)
+- **Paper re-read** (text extracted with a stdlib script) → `reports/PAPER_AUDIT_CHECKLIST.md` (every table/figure/mechanism with status R/IM/MM/NI/BL).
+- **Patch `7184d67` + `dfb03e7`:** node ODP/HCA counter deltas in `MV2_ODP_STATS`; ZSR prefetch modes 2 (sender at RTS) and 3 (async helper thread); `MV2_ODP_MEMPOLICY=local`. Builds clean (0 warnings in patched files).
+- **Job 35253 (job 09, RNR × prefetch, 9 variants):** 54/54 runs OK, 9/9 checks PASS. RNR timer 0.01 ms and async prefetch each close a large part of the Optimal gap; counters: ODP schemes ~230–300 faults and ~10 invalidations per latency run (≈1/s), Pin-down 0; Basic 6 402 vs Optimal 719 faults in the bandwidth run (paper: Optimal has fewer page faults than Basic — confirmed).
+- **NPB:** downloaded NPB 3.4.2 (442 KB, approved), built 24 binaries (gfortran-4.8 `ieee_is_nan` fix, D-030). Smoke job 35254 stopped (binaries in a mode-700 dir) → copy to `npb/bin`; **job 35255: 32/32 runs (8 benchmarks × 4 schemes, class A, 64 ranks) verification SUCCESSFUL.** Basic/Optimal much slower on FT/IS/LU (e.g. LU 7.6 s → 34/41 s); counters: tens of thousands of invalidations/faults per node.
+- **Graph500 3.0.0** downloaded (341 KB) and built. **AWP-ODC-OS:** master GPU-only; develop branch has a CPU version (D-030).
+- **Jobs 35256/35257** (micro variants with mempolicy/malloc retention; NPB class-A variants): all correctness checks PASS/SUCCESSFUL, but both ran on compute00 at the same time → timings invalid (D-031); scripts now request whole nodes and log node sharing. NPB variants (indicative only): mpl+mma cut LU 41 s → 7 s, SP 28 s → 12 s.
+- **Job 35258 (ZSR multi-rank diagnosis):** ZSR enabled in all ranks but 0 zero-copy sends: MVAPICH2 2.3.7's eager threshold on Connect-IB is 128 KB, so NPB/alltoall messages were eager → Optimal ≡ Basic. Decision D-032: 16 KB eager threshold (paper's split) for all schemes.
+- **Submitted:** 35259 (job 11: 4 paper schemes + tuned variants, 16 KB eager, whole nodes), 35260 (job 12: NPB class A, same variants).
+
