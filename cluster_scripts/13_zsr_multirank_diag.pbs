@@ -1,0 +1,64 @@
+#!/bin/bash
+#==============================================================================
+# 13_zsr_multirank_diag.pbs - why does Optimal (ZSR) send 0 zero-copy messages
+#     in multi-rank NPB runs (job 35257) while it works with 1 rank per node?
+#     osu_alltoall, 64 KB, Optimal, NP = 2 (ppn 1), 4 (ppn 2), 32 (ppn 16) on
+#     2 nodes; prints summed zsr_sends / dreg_bypassed and MVAPICH2's effective
+#     parameters (MV2_SHOW_ENV_INFO=2). ~3 min.
+# Submit from the repository root:  qsub cluster_scripts/13_zsr_multirank_diag.pbs
+#==============================================================================
+#PBS -N odp_zsrdiag
+#PBS -q workq
+#PBS -l nodes=2:ppn=20
+#PBS -l walltime=00:15:00
+#PBS -j oe
+
+set -u
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+MPI=/home/student4/BT2024105/mpi_work/install
+REPO_ROOT=""
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    if [ -n "$cand" ] && [ -f "$cand/cluster_scripts/lib_pair.sh" ] && [ -d "$cand/mpi" ]; then
+        REPO_ROOT=$(cd "$cand" && pwd -P); break
+    fi
+done
+[ -n "$REPO_ROOT" ] || { echo "ERROR: repository not found"; exit 1; }
+cd "$REPO_ROOT" || exit 1
+echo "===== job start $(date) on $(hostname); id=$(id -un); repo=$REPO_ROOT"
+. "$REPO_ROOT/cluster_scripts/lib_pair.sh" || exit 1
+results_init zsrdiag || exit 1
+start_job_log
+echo "nodes: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ')"
+
+[ -x "$MPI/bin/mpiexec" ] || { echo "STOPPING: $MPI/bin/mpiexec not found (build not finished?)"; exit 1; }
+export PATH="$MPI/bin:$PATH"
+export LD_LIBRARY_PATH="$MPI/lib:${LD_LIBRARY_PATH:-}"
+echo "===== MPI: $(mpichversion 2>/dev/null | head -1)"
+mpiexec -info 2>&1 | grep -i -E "Launchers available|Resource management" | tee "$OUT/hydra_info.txt"
+if ! grep -q -w pbs "$OUT/hydra_info.txt"; then
+    echo "STOPPING: hydra was built without the PBS launcher - would need ssh."; exit 1
+fi
+
+OSUC="$MPI/libexec/osu-micro-benchmarks/mpi/collective"
+OSUP="$MPI/libexec/osu-micro-benchmarks/mpi/pt2pt"
+ENVS="-genv MV2_USE_RDMA_FAST_PATH 0 -genv MV2_USE_SRQ 0 -genv MV2_ODP_STATS 1 -genv MV2_USE_RDMA_CM 0 -genv MV2_USE_ZCOPY_BCAST 0 -genv MV2_USE_ZCOPY_REDUCE 0 -genv MV2_ODP_MODE implicit -genv MV2_RNDV_PROTOCOL RPUT -genv MV2_ODP_ZSR 1 -genv MV2_SUPPRESS_JOB_STARTUP_PERFORMANCE_WARNING 1"
+summ() {
+    grep -h "^MV2_ODP_STATS" "$1" | awk '{for(i=2;i<=NF;i++){split($i,a,"="); if(a[1]=="zsr_sends")z+=a[2]; if(a[1]=="dreg_bypassed")d+=a[2]; if(a[1]=="zsr")e+=a[2]}; n++}
+        END{printf "   procs=%d zsr_enabled=%d sum_zsr_sends=%d sum_dreg_bypassed=%d
+", n, e, z, d}'
+}
+for cfg in "2 1" "4 2" "32 16"; do
+    set -- $cfg
+    t="alltoall_np$1"
+    echo "[$(date +%T)] $t"
+    # shellcheck disable=SC2086
+    timeout 300 mpiexec -launcher pbs -n "$1" -ppn "$2" $ENVS -genv MV2_SHOW_ENV_INFO 2 "$OSUC/osu_alltoall" -m 65536:65536 -i 50 -x 5 > "$OUT/$t.txt" 2>&1
+    echo "   exit=$?"; grep -E "^65536" "$OUT/$t.txt"; summ "$OUT/$t.txt"
+    grep -i -E "EAGER|RNDV|ON_DEMAND|R3_THRESHOLD|HYBRID|USE_UD|XRC|SRQ" "$OUT/$t.txt" | sort -u | head -20 | sed 's/^/   /'
+done
+t=bw_np32_pairs
+echo "[$(date +%T)] $t (osu_mbw_mr, 16 pairs across the nodes)"
+# shellcheck disable=SC2086
+timeout 300 mpiexec -launcher pbs -n 32 -ppn 16 $ENVS "$OSUP/osu_mbw_mr" -m 65536:65536 > "$OUT/$t.txt" 2>&1
+echo "   exit=$?"; grep -E "^65536" "$OUT/$t.txt"; summ "$OUT/$t.txt"
+echo "===== DONE $(date) ====="
