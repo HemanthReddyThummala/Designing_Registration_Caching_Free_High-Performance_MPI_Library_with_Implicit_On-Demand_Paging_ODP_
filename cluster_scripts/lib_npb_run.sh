@@ -5,6 +5,9 @@
 #   CLASS BMS     NPB class and benchmark list
 #   VARIANTS      variant names <scheme>[_pf<N>][_rnr<N>][_mpl][_mma][_fin] (see job 11)
 #   REPS          repetitions per (variant, benchmark)
+#   KIND          npb (default) or graph500: then BMS is a list of SCALEs and
+#                 the program is graph500_reference_bfs SCALE ${EDGEFACTOR:-16}
+#                 (official Graph500 3.0.0 BFS with its built-in validation)
 # Per run it prints: exit code, NPB time, verification, and the per-process
 # MV2_ODP_STATS summed over all processes (pinned MB, registrations, ZSR sends)
 # plus node ODP counters summed over the distinct nodes.
@@ -12,6 +15,8 @@ set -u
 DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
 MPI=/home/student4/BT2024105/mpi_work/install
 NPB=/home/student4/BT2024105/mpi_work/npb/bin
+G500=/home/student4/BT2024105/mpi_work/graph500/bin/graph500_reference_bfs
+KIND=${KIND:-npb}
 REPO_ROOT=""
 for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
     if [ -n "$cand" ] && [ -f "$cand/cluster_scripts/lib_pair.sh" ] && [ -d "$cand/mpi" ]; then
@@ -27,12 +32,16 @@ start_job_log
 echo "nodes: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ')"
 node_sharing_check
 [ -x "$MPI/bin/mpiexec" ] || { echo "STOPPING: $MPI/bin/mpiexec not found"; exit 1; }
-[ -d "$NPB" ] || { echo "STOPPING: NPB binaries not found in $NPB"; exit 1; }
+if [ "$KIND" = graph500 ]; then
+    [ -x "$G500" ] || { echo "STOPPING: $G500 not found"; exit 1; }
+else
+    [ -d "$NPB" ] || { echo "STOPPING: NPB binaries not found in $NPB"; exit 1; }
+fi
 export PATH="$MPI/bin:$PATH"
 export LD_LIBRARY_PATH="$MPI/lib:${LD_LIBRARY_PATH:-}"
 mpiexec -info 2>&1 | grep -i -E "Launchers available" | tee "$OUT/hydra_info.txt"
 grep -q -w pbs "$OUT/hydra_info.txt" || { echo "STOPPING: no PBS launcher"; exit 1; }
-echo "NP=$NP PPN=$PPN CLASS=$CLASS BMS=$BMS REPS=$REPS EAGER16=${EAGER16:-1}" | tee "$OUT/variants.txt"
+echo "KIND=$KIND NP=$NP PPN=$PPN CLASS=${CLASS:-} BMS=$BMS REPS=$REPS EAGER16=${EAGER16:-1}" | tee "$OUT/variants.txt"
 
 # EAGER16=1 (default): paper protocol split, eager <= 16 KB (D-032)
 if [ "${EAGER16:-1}" = 1 ]; then _e16=" MV2_IBA_EAGER_THRESHOLD=16384 MV2_VBUF_TOTAL_SIZE=16384"; else _e16=""; fi
@@ -68,9 +77,19 @@ npb_run() {   # npb_run <tag> <env...> -- <program>
     timeout 1200 mpiexec -launcher pbs -n "$NP" -ppn "$PPN" $_envs "$@" > "$OUT/$_tag.txt" 2>&1
     _rc=$?
     _ver=FAILED
-    grep -q -E "Verification *= *SUCCESSFUL" "$OUT/$_tag.txt" && _ver=SUCCESSFUL
-    printf '   exit=%s time=%s verification=%s\n' "$_rc" \
-        "$(grep -h 'Time in seconds' "$OUT/$_tag.txt" | awk '{print $NF}')" "$_ver"
+    if [ "$KIND" = graph500 ]; then
+        # official validation runs after every BFS; results are printed only
+        # if all BFS roots validated ("No results printed for invalid run")
+        grep -q "harmonic_mean_TEPS" "$OUT/$_tag.txt" && ! grep -q -E "Validation failed|No results printed" "$OUT/$_tag.txt" && _ver=SUCCESSFUL
+        printf '   exit=%s bfs_mean_time=%s bfs_hmean_TEPS=%s construction=%s verification=%s\n' "$_rc" \
+            "$(grep -h 'bfs  mean_time:' "$OUT/$_tag.txt" | awk '{print $NF}')" \
+            "$(grep -h 'bfs  harmonic_mean_TEPS' "$OUT/$_tag.txt" | awk '{print $NF}')" \
+            "$(grep -h '^construction_time:' "$OUT/$_tag.txt" | awk '{print $NF}')" "$_ver"
+    else
+        grep -q -E "Verification *= *SUCCESSFUL" "$OUT/$_tag.txt" && _ver=SUCCESSFUL
+        printf '   exit=%s time=%s verification=%s\n' "$_rc" \
+            "$(grep -h 'Time in seconds' "$OUT/$_tag.txt" | awk '{print $NF}')" "$_ver"
+    fi
     grep -h "^MV2_ODP_STATS" "$OUT/$_tag.txt" | awk '
         { for (i = 2; i <= NF; i++) { split($i, a, "=");
               if (a[1] == "host") h = a[2];
@@ -89,6 +108,11 @@ for rep in $(seq 1 "$REPS"); do
         variant_env "$v" || { echo "unknown variant $v"; continue; }
         echo "== $v : $ENV" >> "$OUT/variants.txt"
         for bm in $BMS; do
+            if [ "$KIND" = graph500 ]; then
+                # shellcheck disable=SC2086
+                npb_run "g500_s${bm}_e${EDGEFACTOR:-16}_${v}_r$rep" $COMMON $ENV -- "$G500" "$bm" "${EDGEFACTOR:-16}"
+                continue
+            fi
             x="$NPB/$bm.$CLASS.x"
             [ -x "$x" ] || { echo "   missing $x"; continue; }
             # shellcheck disable=SC2086
