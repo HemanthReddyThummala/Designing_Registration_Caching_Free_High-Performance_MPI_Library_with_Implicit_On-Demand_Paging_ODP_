@@ -1,0 +1,31 @@
+#!/bin/bash
+#==============================================================================
+# 19_npb_classB.pbs - NPB measurement (paper Fig. 12a / Fig. 13; approved):
+#     class B, the paper's benchmarks CG EP FT IS MG LU, 64 ranks (4 nodes x
+#     16, whole nodes), eager threshold 16 KB (D-032), 3 repetitions.
+#     Variants: the four paper schemes (paper-faithful, incl. no-FIN Optimal
+#     D-034 and vbuf prefetch D-035) and the same with our OS/driver variants
+#     (D-033; Optimal with the asynchronous prefetch). Per run: time,
+#     verification, summed pinned memory (Fig. 13), page faults/invalidations.
+#     A run longer than NPB_TIMEOUT counts as "> timeout" (reported, not
+#     dropped). Paper scale (128 processes) needs the whole cluster -> separate
+#     approval.
+# Submit from the repository root:  qsub cluster_scripts/19_npb_classB.pbs
+# Results: /home/student4/.pbs_route/output/odp_results/npbB_<JOBID>/ (D-022)
+#==============================================================================
+#PBS -N odp_npbB
+#PBS -q workq
+#PBS -l select=4:ncpus=20:mpiprocs=20
+#PBS -l place=scatter:excl
+#PBS -l walltime=03:00:00
+#PBS -j oe
+RESULTS_NAME=npbB
+NP=64; PPN=16; CLASS=B; REPS=3
+NPB_TIMEOUT=600
+BMS="cg ep ft is mg lu"
+VARIANTS="pin explicit basic optimal pin_rnr1_mpl_mma basic_rnr1_mpl_mma optimal_pf3_rnr1_mpl_mma"
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    [ -f "$cand/cluster_scripts/lib_npb_run.sh" ] && { . "$cand/cluster_scripts/lib_npb_run.sh"; exit 0; }
+done
+echo "ERROR: lib_npb_run.sh not found"; exit 1

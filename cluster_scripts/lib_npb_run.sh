@@ -91,7 +91,7 @@ npb_run() {   # npb_run <tag> <env...> -- <program>
     shift
     echo "[$(date +%T)] $_tag"
     # shellcheck disable=SC2086
-    timeout 1200 mpiexec -launcher pbs -n "$NP" -ppn "$PPN" $_envs "$@" > "$OUT/$_tag.txt" 2>&1
+    timeout "${NPB_TIMEOUT:-1200}" mpiexec -launcher pbs -n "$NP" -ppn "$PPN" $_envs "$@" > "$OUT/$_tag.txt" 2>&1
     _rc=$?
     _ver=FAILED
     if [ "$KIND" = awp ]; then
