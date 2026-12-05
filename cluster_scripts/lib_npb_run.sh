@@ -112,7 +112,7 @@ npb_run() {   # npb_run <tag> <env...> -- <program>
         printf '   exit=%s bfs_mean_time=%s bfs_hmean_TEPS=%s construction=%s verification=%s\n' "$_rc" \
             "$(grep -h 'bfs  mean_time:' "$OUT/$_tag.txt" | awk '{print $NF}')" \
             "$(grep -h 'bfs  harmonic_mean_TEPS' "$OUT/$_tag.txt" | awk '{print $NF}')" \
-            "$(grep -h '^construction_time:' "$OUT/$_tag.txt" | awk '{print $NF}')" "$_ver"
+            "$(grep -h '^construction_time:' "$OUT/$_tag.txt" | tail -1 | awk '{print $2}')" "$_ver"
     else
         grep -q -E "Verification *= *SUCCESSFUL" "$OUT/$_tag.txt" && _ver=SUCCESSFUL
         printf '   exit=%s time=%s verification=%s\n' "$_rc" \
