@@ -1,0 +1,28 @@
+#!/bin/bash
+#==============================================================================
+# 22_awp_measure.pbs - AWP-ODC-OS (CPU) measurement (paper Fig. 12, AWP-ODC):
+#     36 ranks x 2 OpenMP threads (4 nodes x 9, square 6 x 6 decomposition,
+#     D-036), 360^3 grid, 100 time steps, explosive point source, 3 repetitions.
+#     Correctness per run: velocity record byte-identical to Pin-down.
+#     Metric: time per time step (and MPI time per step). Paper schemes + our
+#     tuned variants (D-033). ~35 min.
+# Submit from the repository root:  qsub cluster_scripts/22_awp_measure.pbs
+# Results: /home/student4/.pbs_route/output/odp_results/awp_<JOBID>/ (D-022)
+#==============================================================================
+#PBS -N odp_awp
+#PBS -q workq
+#PBS -l select=4:ncpus=20:mpiprocs=20
+#PBS -l place=scatter:excl
+#PBS -l walltime=01:30:00
+#PBS -j oe
+RESULTS_NAME=awp
+KIND=awp; AWP_PX=6; AWP_PY=6; AWP_OMP=2; AWP_STEPS=100; AWP_NST=50
+NP=36; PPN=9; REPS=3
+NPB_TIMEOUT=900
+BMS="360"
+VARIANTS="pin explicit basic optimal pin_rnr1_mpl_mma basic_rnr1_mpl_mma optimal_pf3_rnr1_mpl_mma"
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    [ -f "$cand/cluster_scripts/lib_npb_run.sh" ] && { . "$cand/cluster_scripts/lib_npb_run.sh"; exit 0; }
+done
+echo "ERROR: lib_npb_run.sh not found"; exit 1

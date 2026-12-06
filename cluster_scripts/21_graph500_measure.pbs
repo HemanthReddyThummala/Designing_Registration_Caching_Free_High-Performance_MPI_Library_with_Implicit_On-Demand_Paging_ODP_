@@ -1,0 +1,30 @@
+#!/bin/bash
+#==============================================================================
+# 21_graph500_measure.pbs - Graph500 3.0.0 reference BFS measurement (paper
+#     Fig. 12, Graph500): 64 ranks (4 nodes x 16, whole nodes), SCALE 22 and
+#     24, edgefactor 16, 3 repetitions, built-in validation of every BFS root.
+#     Paper schemes + our tuned variants (D-033). MV2_USE_SHMEM_COLL=0 for all
+#     schemes (MVAPICH2 deadlock with AML, D-036). Metric: mean BFS time and
+#     harmonic-mean TEPS; summed pinned memory (Fig. 13). ~60 min.
+#     The paper ran 128/256 processes on 16 nodes (needs the whole cluster).
+# Submit from the repository root:  qsub cluster_scripts/21_graph500_measure.pbs
+# Results: /home/student4/.pbs_route/output/odp_results/g500_<JOBID>/ (D-022)
+#==============================================================================
+#PBS -N odp_g500
+#PBS -q workq
+#PBS -l select=4:ncpus=20:mpiprocs=20
+#PBS -l place=scatter:excl
+#PBS -l walltime=02:00:00
+#PBS -j oe
+RESULTS_NAME=g500
+KIND=graph500; EDGEFACTOR=16
+EXTRA_ENV="MV2_USE_SHMEM_COLL=0"
+NP=64; PPN=16; REPS=3
+NPB_TIMEOUT=900
+BMS="22 24"
+VARIANTS="pin explicit basic optimal pin_rnr1_mpl_mma basic_rnr1_mpl_mma optimal_pf3_rnr1_mpl_mma"
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    [ -f "$cand/cluster_scripts/lib_npb_run.sh" ] && { . "$cand/cluster_scripts/lib_npb_run.sh"; exit 0; }
+done
+echo "ERROR: lib_npb_run.sh not found"; exit 1
