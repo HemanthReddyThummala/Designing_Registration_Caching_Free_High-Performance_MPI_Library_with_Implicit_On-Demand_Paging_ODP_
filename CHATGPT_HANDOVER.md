@@ -1,6 +1,6 @@
 # CHATGPT / ASSISTANT HANDOVER — NHPC Implicit-ODP project
 
-_Last updated: 2026-12-05 (after MPI-level jobs 35251/35252). Consolidated context. Main status record: PROJECT_STATE.md; history: PROGRESS_LOG.md; rationale: DECISIONS.md (D-001 … D-029). If this file and PROJECT_STATE.md disagree, PROJECT_STATE.md wins._
+_Last updated: 2026-12-06 (MPI improvements D-034/D-035, application runs NPB/Graph500/AWP-ODC-OS, NPB class-B job 35302 running). Consolidated context. Main status record: PROJECT_STATE.md; history: PROGRESS_LOG.md; rationale: DECISIONS.md (D-001 … D-036); per-item audit: `reports/PAPER_AUDIT_CHECKLIST.md`. If this file and PROJECT_STATE.md disagree, PROJECT_STATE.md wins._
 
 ## 1. Objective and paper
 - Paper: M. Li, X. Lu, H. Subramoni, D. K. Panda, **"Designing Registration Caching Free High-Performance MPI Library with Implicit On-Demand Paging (ODP) of InfiniBand"**, HiPC 2017, pp. 62–71, DOI 10.1109/HiPC.2017.00017. PDF in repo root.
@@ -13,10 +13,12 @@ _Last updated: 2026-12-05 (after MPI-level jobs 35251/35252). Consolidated conte
 - Cluster work area (only permitted project area): `/home/student4/BT2024105/`; repo clone: `/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_` ✅
 - Job results (D-022): `/home/student4/.pbs_route/output/odp_results/<name>_<JOBID>/`; job logs: `/home/student4/.pbs_route/output/student4_<timestamp>.out/.err`.
 - Local result copies (uncommitted, git-ignored): `results/<name>_<JOBID>/`; CSV `analysis/csv/`; scratch figures `analysis/figures/`.
-- Reports (with their own figure copies): `reports/JOB_34026_VERBS_RESULTS.md` + `reports/figures_34026/`; `reports/JOB_34027_PROTOCOL_RESULTS.md` + `reports/figures_34027/`; `reports/FOLLOWUP_34029_34030_RESULTS.md` + `reports/figures_followup/`; `reports/FINAL_REPORT_OUTLINE.md`.
+- Reports (with their own figure copies): `reports/JOB_34026_VERBS_RESULTS.md` + `reports/figures_34026/`; `reports/JOB_34027_PROTOCOL_RESULTS.md` + `reports/figures_34027/`; `reports/FOLLOWUP_34029_34030_RESULTS.md` + `reports/figures_followup/`; `reports/JOB_35252_MPI_RESULTS.md` + `reports/figures_mpi_35252/`; `reports/JOB_35262_ZSR_COMPLETION.md`; application figures `reports/figures_app/`; `reports/PAPER_AUDIT_CHECKLIST.md`; `reports/FINAL_REPORT_OUTLINE.md`.
+- Applications (built in user space, cluster): NPB 3.4.2 `mpi_work/npb/bin`, Graph500 3.0.0 `mpi_work/graph500/bin/graph500_reference_bfs`, AWP-ODC-OS (develop 436cc94) `mpi_work/awp/bin/pmcl3d`, all under `/home/student4/BT2024105/`.
 
 ## 3. Git state
-- Branch `master`. Pushed: `cdfe74f` (follow-up code, jobs 05/06) ← `400a874` (34026/34027 reports + figures) ← `eb799bf` ← `686c9e3` ← `b63acac` ← `5303d0f`. Later commits: see PROGRESS_LOG.md.
+- Branch `master`, everything pushed to origin. Latest: `093528e` (application analysis script) ← `7a04f73` (jobs 21/22 scripts) ← `23b25e0` (AWP 6x6) ← `148ee65` ← `32a2624`. Full history: `git log`, PROGRESS_LOG.md.
+- Cluster clone is updated with `git pull -q --ff-only` (git 1.8: no `-C`).
 - Commits use the student's own git identity; **never** add AI/co-author trailers. The student wants to see the exact file list before each commit of reports/figures.
 - Uncommitted on purpose: `cluster_scripts/04_export_results.pbs` (no longer needed), `results/`, `analysis/csv/`, `analysis/figures/` (git-ignored), original `system_audit_output.txt` (cluster only).
 
@@ -38,6 +40,11 @@ _Last updated: 2026-12-05 (after MPI-level jobs 35251/35252). Consolidated conte
 - Switches: `MV2_ODP_MODE=pin|explicit|implicit`, `MV2_ODP_ZSR=1` (Optimal), `MV2_ODP_PREFETCH`, `MV2_ODP_ZSR_PREFETCH`, `MV2_ODP_STATS=1`. Required in implicit modes: `MV2_USE_SRQ=0`, `MV2_USE_RDMA_FAST_PATH=0`, `MV2_USE_ZCOPY_BCAST=0`, `MV2_USE_ZCOPY_REDUCE=0` (we set them for all schemes).
 - Tests: `mpi/tests/mpi_odp_check.c`, `mpi/tests/mpi_first_iter.c`; jobs `cluster_scripts/07_mpi_odp_smoke.pbs` (smoke) and `08_mpi_odp_experiments.pbs` (measurements). Smoke 35251: **all four schemes PASS** (Optimal fixed in `5e474fc`).
 - **MPI-level results (job 35252, `reports/JOB_35252_MPI_RESULTS.md`):** 48/48 runs OK, data check PASS for all 6 variants. Registration cache eliminated (1 registration/process, 0 cache lookups) **reproduced**; pinned memory Pin-down 100.7 MB vs implicit 0 MB (Fig. 13 style) **reproduced**; ≤ 64 KB implicit schemes 0.85–1.01× Pin-down latency **reproduced**; ≥ 256 KB Optimal (paper design, with prefetch) 1.36–2.04× latency **measured but not reproduced** (without prefetch 1.04–1.06× at 256 KB/4 MB, 1.71× at 1 MB); Basic vs Optimal **partially reproduced**; Explicit-ODP = Pin-down in steady state **reproduced**; first-iteration cost **partially reproduced**.
+- **Later library changes (2026-12-05/06), paper-faithful defaults kept:**
+  - D-034: Optimal completes **without a FIN message** (paper Fig. 10b; the earlier FIN path is variant `fin`, `MV2_ODP_ZSR_FIN=1`). Job 35262: no-FIN lowers latency 2–10 % and invalidations 341 → 148.
+  - D-035: pre-allocated vbuf regions are **prefetched** under implicit ODP (paper IV-A/C); `MV2_ODP_PREFETCH=0` = variant `nvp`. Job 35271: Basic FT class A 88.1 → 0.49 s, IS 17.5 → 0.49 s; Optimal FT 29.1 → 0.56 s.
+  - Named **variants** (never replace the baseline): `pfN` = `MV2_ODP_ZSR_PREFETCH` (0 none, 1 paper blocking, 2 sender at RTS, 3 async helper thread), `rnrN` = `MV2_DEFAULT_MIN_RNR_TIMER`, `mpl` = `MV2_ODP_MEMPOLICY=local`, `mma` = `MALLOC_MMAP_MAX_=0 MALLOC_TRIM_THRESHOLD_=-1`, `fin`, `nvp`. Best tuned (`optimal_pf0_rnr1_mpl_mma`, job 35262): latency 1.00–1.20× Pin-down, bandwidth 0.94–0.99×, 0 invalidations, 64-buffer test 27 µs vs Pin 24 µs (paper config 112 µs).
+  - Job placement: `#PBS -l select=N:ncpus=20:mpiprocs=20` + `place=scatter:excl` (only 3 nodes report 40 cpus; `nodes=N:ppn=40` never starts).
 
 ## 6. Experiments completed and actual results
 - **Job 33090** (2026-11-28): all steps ran; only its log was read (per-run files in `/home/student3`, not accessed; superseded).
@@ -60,11 +67,17 @@ _Last updated: 2026-12-05 (after MPI-level jobs 35251/35252). Consolidated conte
   - Optimal **without per-message prefetch** (our diagnostic modification) ≈ Pin-down 32 KB–1 MB (bw 0.999–1.000×, lat 1.01–1.19×); with prefetch 1.3–2.7× latency. ≥ 2 MB still slower than Pin-down in both variants (~3 000 invalidated pages).
   - Verdicts (D-026): prefetch cost = main cause 32 KB–1 MB **supported**; NUMA-balancing invalidations ≥ 2 MB **plausible, unproven**; Basic copy-hiding / RNR **untested**.
 
+- **Applications (Fig. 12/13), runner `cluster_scripts/lib_npb_run.sh`, analysis `analysis/app_analyze.py`:**
+  - NPB 3.4.2 smoke 35255, class-A variants 35263 (80/80 verified) and vbuf-prefetch comparison 35271 (72/72 verified). Pinned memory: Pin-down 715–3 783 MB summed, Basic/Optimal 0 MB (**Fig. 13 reproduced**). Paper-config Optimal still ~3× Pin-down on LU/SP/BT (invalidations); tuned variants near Pin-down.
+  - Graph500 smoke 35269 (needs `MV2_USE_SHMEM_COLL=0`, D-036): 8/8 validated; SCALE 22 BFS mean Pin 0.52 s, Explicit 0.53, Basic 0.72, Optimal 0.80 s.
+  - AWP-ODC-OS smoke 35274 (36 ranks × 2 threads, 6×6, 240³, D-036): 4/4 correct (checkpoint md5 identical to Pin-down); s/step Pin 0.267, Explicit 0.249, Basic 0.289, Optimal 0.250. AWP-ODC-OS is the open successor of the paper's AWP-ODC, not proven identical.
+  - **Job 35302** (script 19, NPB class B, 64 ranks, 3 reps, 7 variants): running 2026-12-06, results `odp_results/npbB_35302/`.
+
 ## 7. Not yet completed
-- Final report (outline in `reports/FINAL_REPORT_OUTLINE.md`).
-- Deferred: experiment (c) RNR sweep for Basic/Optimal at 1–4 MB.
-- Fig. 12 (applications): now possible with the patched MVAPICH2 (D-027); NPB runs await the student's approval.
-- Slides for a 10th-standard audience; implementation/build report.
+- Analyse job 35302 (NPB class B).
+- Jobs 21 (Graph500 measurement, SCALE 22/24, ~60 min, 4 nodes) and 22 (AWP measurement, 360³, ~35 min, 4 nodes): scripts committed, **need the student's approval** before submission; run alone.
+- Optional: refresh micro-benchmark numbers (jobs 11/14) with the vbuf-prefetch library; 128-process run (approval).
+- Final technical report (paper-faithful vs our variants), comparison tables and plots for every figure, slides for a 10th-standard audience.
 
 ## 8. Known problems / limitations
 - Implicit ODP: accepted + functional (page-fault counters) but not advertised by the device (D-020/D-024).
@@ -72,15 +85,15 @@ _Last updated: 2026-12-05 (after MPI-level jobs 35251/35252). Consolidated conte
 - Jobs run as student3 through the wrapper (D-022).
 
 ## 9. Key decisions
-D-005 standalone strategy · D-006 arena substitute · D-007 parameters (eager 16 KB, chunk 16 KB, credits 256+128, OSU iterations) · D-008 no applications · D-012/D-017 pbsdsh only, by index · D-015 POSIX scripts · D-016/D-022 results outside the repo, in the wrapper output area · D-018 jobs run as student3 · D-020/D-024 interpretation rules · D-021 directory rule · D-023 sanitised audit.
+D-005 standalone strategy · D-006 arena substitute · D-007 parameters (eager 16 KB, chunk 16 KB, credits 256+128, OSU iterations) · D-008 no applications · D-012/D-017 pbsdsh only, by index · D-015 POSIX scripts · D-016/D-022 results outside the repo, in the wrapper output area · D-018 jobs run as student3 · D-020/D-024 interpretation rules · D-021 directory rule · D-023 sanitised audit · D-027/D-028 patched MVAPICH2 · D-034 no-FIN Optimal + select/excl placement · D-035 vbuf-region prefetch · D-036 application settings (Graph500 shmem collectives off; AWP media placeholders, 2 OpenMP threads, affinity off, square decomposition).
 
 ## 10. Current phase
-**MPI-level reproduction (D-027):** patched MVAPICH2 validated for all 4 schemes; MPI-level Fig. 11/13 measured (job 35252). Remaining: applications (Fig. 12), final report, slides.
+**Application measurements (Fig. 12/13)** with the improved paper-faithful library plus named variants. NPB class B running (35302); Graph500/AWP measurements awaiting approval. Then final report and slides.
 
 ## 11. Exact next steps
-1. Student approves/declines NPB application runs (download + up to 8 nodes).
-2. Final report (outline `reports/FINAL_REPORT_OUTLINE.md` + `reports/JOB_35252_MPI_RESULTS.md`) and 10th-standard slides.
-3. Optional, deferred: experiment (c) RNR sweep.
+1. When 35302 ends: copy `odp_results/npbB_35302/` (txt files) to `results/npbB_35302`, run `python -X utf8 analysis/app_analyze.py results/npbB_35302 --title "NPB class B, 64 ranks (job 35302)"`, write report, update checklist (Fig. 12a/13).
+2. Ask the student to approve jobs 21 and 22; submit one at a time.
+3. Final report, comparison tables, plots, 10th-standard slides.
 
 ## 12. PBS jobs and logs
 | Job | Script | Outcome |
@@ -97,6 +110,18 @@ D-005 standalone strategy · D-006 arena substitute · D-007 parameters (eager 1
 | 35248–35250 | 07 | MPI smoke; bugs found and fixed (SRQ, zero-copy collectives, ZSR hang, duplicate FIN) |
 | **35251** | 07 | MPI smoke, all 4 schemes PASS; `…/output/odp_results/mpismoke_35251/` |
 | **35252** | 08 | **completed + analysed** (MPI-level Fig. 11/13); log `…/output/student4_20261205_050327_077808158.out`; results `…/output/odp_results/mpiexp_35252/` |
+| 35255 | 09/10 | NPB smoke class A, all verified; `npbsmoke_35255` |
+| 35260 | — | never started (ppn=40 placement); deleted by us → select/excl |
+| **35262** | 14 | FIN vs no-FIN + tuned variants; `zsrfin_35262`; `reports/JOB_35262_ZSR_COMPLETION.md` |
+| **35263** | 12 | NPB class A, 10 variants, 80/80 verified; `npbvarA_35263` |
+| 35266 | 98 | one-off cleanup of AWP core dumps |
+| **35269** | 15 | Graph500 smoke, 8/8 validated; `g500smoke_35269` |
+| 35253, 35256–35259 | 09/11–13 | micro RNR × prefetch, mempolicy/malloc variants, ZSR multi-rank diagnosis, 16 KB eager (see PROGRESS_LOG.md) |
+| 35264/35267 | 15/17 | Graph500 hang on ≥ 2 nodes; pstack diagnosis → D-036 |
+| 35265/35268/35270/35272/35273 | 16/20 | AWP smoke attempts and diagnosis (media files, 1 thread, 8x4/2x1 crash) → D-036 |
+| **35271** | 18 | NPB class A vbuf prefetch vs `nvp`, 72/72 verified; `npbvbufA_35271` |
+| **35274** | 16 | AWP smoke 6x6 240³, 4/4 correct; `awpsmoke_35274` |
+| **35302** | 19 | NPB class B 64 ranks, running; log `…/output/student4_20261206_162013_150362778.out`; `npbB_35302` |
 
 ## 13. Do NOT repeat
 - Do not re-run jobs 02 (34026), 03 (34027), 05 (34029) or 06 (34030) as they are — all complete and analysed; only changed experiments (e.g. deferred experiment (c)) are worth new jobs.
