@@ -97,7 +97,7 @@ npb_run() {   # npb_run <tag> <env...> -- <program>
     if [ "$KIND" = awp ]; then
         # CHKP (written by rank 0 into the run directory = current directory)
         _md5=$(md5sum output_ckp/CHKP 2>/dev/null | cut -c1-32)
-        cp output_ckp/CHKP "$OUT/$_tag.chkp" 2>/dev/null
+        cat output_ckp/CHKP > "$OUT/$_tag.chkp" 2>/dev/null   # new file: umask-readable (cp keeps AWP's 0600)
         _nz=$(awk -F'\t' 'NF >= 4 && ($2 + 0 != 0 || $3 + 0 != 0 || $4 + 0 != 0) { n++ } END { print n + 0 }' output_ckp/CHKP 2>/dev/null)
         [ -n "${AWP_REF_MD5:-}" ] || AWP_REF_MD5=$_md5
         [ "$_rc" = 0 ] && [ -n "$_md5" ] && [ "${_nz:-0}" -gt 0 ] && [ "$_md5" = "$AWP_REF_MD5" ] && _ver=SUCCESSFUL
