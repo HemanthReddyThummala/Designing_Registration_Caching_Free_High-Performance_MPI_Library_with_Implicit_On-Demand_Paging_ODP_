@@ -19,7 +19,7 @@ We rebuilt this inside **MVAPICH2 2.3.7** (the authors' build is not public) and
 | Eager range (≤ 16 KB): implicit schemes as fast as Pin-down (Fig. 11) | **Reproduced** |
 | Optimal ≈ Pin-down for large messages (Fig. 11), paper configuration | **Not reproduced**: 1.33–2.07× Pin-down latency. Causes identified and measured (Sec. 6.3) |
 | Optimal ≈ Pin-down with our named variants (same algorithm, no blocking prefetch, OS-side settings) | 1.00–1.04× latency from 256 KB, bandwidth 0.94–0.99× |
-| Applications (Fig. 12): NPB, Graph500, AWP-ODC run correctly with all four schemes | **Reproduced** (correctness). Performance (Sec. 7): paper configuration 1.0–3.0× Pin-down on NPB class B (FT 5–33×). With our named variants 0.84–1.12× (Optimal on CG 1.38×). |
+| Applications (Fig. 12): NPB, Graph500, AWP-ODC run correctly with all four schemes | **Correctness only.** AWP-ODC is a substitute code (AWP-ODC-OS), not the paper's. Performance (Sec. 7): paper configuration 1.0–3.0× Pin-down on NPB class B (FT 5–33×), Graph500 Basic 1.21–1.39× and Optimal 1.40–1.51×. With our named variants: NPB 0.84–1.12× (Optimal on CG 1.38×), Graph500 Basic 0.98–1.04× and Optimal 1.24–1.27×. |
 | Application pinned memory (Fig. 13): Pin-down GBs vs implicit 0 | **Reproduced** for Pin-down vs implicit; Explicit-ODP differs (Sec. 7.4) |
 | 256 processes (Fig. 12b) | **Blocked**: the cluster has 160 cores |
 
@@ -225,17 +225,24 @@ Sum over 64 processes of MPI-pinned memory, class A (job 35263):
   - Explicit-ODP pins those pools exactly as Pin-down does. That matches the paper's own definition (Sec. V-D: "For the Explicit-ODP scheme, only the preallocated buffers are pinned in memory").
   - The difference is therefore the **size of the pre-allocated pools**: about 11–54 MB per process in MVAPICH2 2.3.7 here, against ≈ 1.3 MB per process implied by the paper's 172 MB / 128 processes. The pool size is a property of the library version and its defaults, not of the ODP design. The paper's Explicit-ODP implementation (SC16, [7]) is not public, so this cannot be checked further.
 
-### 7.5 Graph500 (job 35269 smoke; measurement job 21 **awaiting approval**)
-SCALE 20/22, edge factor 16, 64 ranks, all runs validated. Mean BFS time ratio to Pin-down:
+### 7.5 Graph500 (job 35303; smoke 35269)
+- **Configuration:** Graph500 3.0.0 reference BFS, SCALE 22 and 24, edge factor 16, 64 ranks, 7 variants.
+- **Completeness:** 31 of 42 planned runs. The 2 h walltime ended the job in repetition 3. All 31 completed runs passed the built-in validation of all 64 BFS trees.
+- Full report: `JOB_35303_GRAPH500.md`.
 
-| SCALE | Explicit | Basic | Optimal |
-|---|---|---|---|
-| 20 | 0.96 | 1.90 | 1.58 |
-| 22 | 1.03 | 1.40 | 1.55 |
+Mean BFS time, ratio to Pin-down:
 
-- Pinned memory: Pin-down 803 MB, Explicit 778 MB, implicit 0.
-- Implicit schemes show ~100 000 faults and 25 000–30 000 invalidations per run. This is the same OS-side pattern as NPB.
-- Job 21 (SCALE 22/24, 3 repetitions, 7 variants) measures whether the tuned variants close the gap.
+| SCALE | Explicit | Basic | Optimal | Basic rnr1_mpl_mma | Optimal pf3_rnr1_mpl_mma |
+|---|---|---|---|---|---|
+| 22 | 0.98 | 1.39 | 1.51 | 0.98 | 1.24 |
+| 24 | 0.99 | 1.21 | 1.40 | 1.04 | 1.27 |
+
+- **Pinned memory:** Pin-down 803 MB, Explicit 778 MB, implicit 0 MB.
+- **Basic is slower than Pin-down, as in the paper**, and with tuning it reaches Pin-down speed.
+- **Optimal does not reach Pin-down, and is slower than Basic** (the paper says it is comparable to Pin-down).
+  - Graph500 aggregates its messages into 32 KB buffers, so Optimal sends ~666 000 zero-copy messages per process per SCALE-24 run.
+  - Each one pays the per-message overhead measured in Sec. 6.3: the prefetch call, and the receive post on the second QP.
+- **Comparability:** the paper used SCALE 26 at 128/256 processes, so only the ranking of the schemes is compared; absolute times are not.
 
 ### 7.6 AWP-ODC-OS (job 35274 smoke; measurement job 22 **awaiting approval**)
 240³ grid, 36 ranks × 2 threads, 100 steps. All four schemes produce the identical receiver record (md5), with 95 non-zero steps.
@@ -265,7 +272,7 @@ The paper also reports AWP-ODC at close to Pin-down. One repetition, so this is 
 - The Optimal protocol is our reconstruction from the paper's text.
 - AWP-ODC-OS is not the paper's exact code version.
 
-## 10. Conclusion — **to be finalised after Sec. 7.5 and 7.6**
+## 10. Conclusion — **to be finalised after Sec. 7.6 (AWP, awaiting approval)**
 The core claim, **registration-cache-free MPI with zero MPI-pinned memory through one implicit ODP registration**, holds on our hardware, from two-process micro-benchmarks up to three applications at 64 processes, with every result verified.
 
 The performance claim (Optimal ≈ Pin-down) does not hold in the paper's exact configuration on this platform, for two measured reasons:

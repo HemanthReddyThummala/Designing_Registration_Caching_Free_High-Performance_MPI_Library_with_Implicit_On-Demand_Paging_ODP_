@@ -104,8 +104,8 @@ Legend: ✅ VERIFIED (raw output read by the assistant from the cluster) · 🟢
 - Verdicts (D-026): prefetch cost = main cause in 32 KB–1 MB **supported**; NUMA-balancing invalidations at ≥ 2 MB **plausible, unproven**; Basic copy-hiding and RNR explanations **untested**.
 
 ## Pending work
-1. Graph500 measurement (job 21, `21_graph500_measure.pbs`, ~60 min, 4 nodes) and AWP-ODC-OS measurement (job 22, `22_awp_measure.pbs`, ~35 min, 4 nodes): scripts committed, **awaiting the student's approval**; run one at a time, alone.
-2. Optional (approval): 128-process whole-cluster NPB run (paper Fig. 12a scale); refresh micro-benchmarks (jobs 11/14) with the D-035 library.
+1. AWP-ODC-OS measurement (job 22): **awaiting the student's approval** after the brief `reports/JOB22_AWP_BRIEF.md` (substitute code, not the paper's AWP-ODC). Graph500 job 21 done (35303).
+2. Optional (approval): 128-process runs, see `reports/SCALE_128_FEASIBILITY.md`; Graph500 `optimal_pf0_rnr1_mpl_mma` check; refresh micro-benchmarks (jobs 11/14) with the D-035 library.
 3. Finish `reports/FINAL_TECHNICAL_REPORT.md` (Sec. 7.5, 7.6, 10), slides (10th-standard level).
 
 ## Current blockers
@@ -113,7 +113,7 @@ Legend: ✅ VERIFIED (raw output read by the assistant from the cluster) · 🟢
 - Fig. 12b (256 processes): blocked, cluster has 160 cores.
 
 ## Exact next action
-Get the student's decision on jobs 21/22; meanwhile work on the slides and report.
+Get the student's decision on job 22 and the 128-process runs; meanwhile work on the slides and report.
 
 ## Where results are
 - **Job 34026:** cluster `/home/student4/.pbs_route/output/odp_results/verbs_34026/` (95 files); laptop copy `results/verbs_34026/` (92 entries, executables excluded; uncommitted); job log `/home/student4/.pbs_route/output/student4_20261201_212155_807324595.out/.err`.
@@ -126,4 +126,4 @@ Get the student's decision on jobs 21/22; meanwhile work on the slides and repor
 - Jobs 35253 (`mpirnr_`), 35255 (`npbsmoke_`), 35258 (`zsrdiag_`), 35259 (`mpivar_`): `/home/student4/.pbs_route/output/odp_results/<name>_<JOBID>/`; local copies of the micro jobs in `results/`.
 - Jobs 35262 `zsrfin_`, 35263 `npbvarA_`, 35264 `g500smoke_`, 35265 `awpsmoke_` (running/queued 2026-12-05).
 - Future jobs: `/home/student4/.pbs_route/output/odp_results/<name>_<JOBID>/`.
-- **Jobs 35262–35302 (MPI variants, NPB, Graph500, AWP):** cluster `/home/student4/.pbs_route/output/odp_results/<name>_<JOBID>/` with names `zsrfin_35262`, `npbvarA_35263`, `g500smoke_35269`, `npbvbufA_35271`, `awpsmoke_35274`, `npbB_35302`; local copies under `results/` (uncommitted); reports `reports/JOB_35262_ZSR_COMPLETION.md`, `reports/JOB_35302_NPB_CLASS_B.md`; figures `reports/figures_app/`.
+- **Jobs 35262–35302 (MPI variants, NPB, Graph500, AWP):** cluster `/home/student4/.pbs_route/output/odp_results/<name>_<JOBID>/` with names `zsrfin_35262`, `npbvarA_35263`, `g500smoke_35269`, `npbvbufA_35271`, `awpsmoke_35274`, `npbB_35302`, `g500_35303`; local copies under `results/` (uncommitted); reports `reports/JOB_35262_ZSR_COMPLETION.md`, `reports/JOB_35302_NPB_CLASS_B.md`, `reports/JOB_35303_GRAPH500.md`; figures `reports/figures_app/`.

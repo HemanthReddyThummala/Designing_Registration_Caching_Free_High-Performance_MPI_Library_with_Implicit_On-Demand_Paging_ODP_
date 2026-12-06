@@ -74,7 +74,8 @@ _Last updated: 2026-12-06 (MPI improvements D-034/D-035, application runs NPB/Gr
   - **Job 35302** (script 19, NPB class B, 64 ranks, 3 reps, 7 variants): 126/126 verified. Paper config 1.0–3.0× Pin-down (FT 5.35×/33.5×); variants: Basic 0.84–1.00×, Optimal 0.98–1.12× (CG 1.38×). `reports/JOB_35302_NPB_CLASS_B.md`.
 
 ## 7. Not yet completed
-- Jobs 21 (Graph500 measurement, SCALE 22/24, ~60 min, 4 nodes) and 22 (AWP measurement, 360³, ~35 min, 4 nodes): scripts committed, **need the student's approval** before submission; run alone.
+- Job 22 (AWP measurement, 360³, ~35 min, 4 nodes): **not approved yet**; the student asked for a technical brief first → `reports/JOB22_AWP_BRIEF.md`. AWP-ODC-OS is a substitute code, not the paper's AWP-ODC.
+- 128-process runs: feasibility in `reports/SCALE_128_FEASIBILITY.md` (NPB feasible, whole cluster; AWP not feasible; Graph500 SCALE 26 ≈ 1–1.5 h for 4 schemes × 1 rep). Need approval.
 - Optional: refresh micro-benchmark numbers (jobs 11/14) with the vbuf-prefetch library; 128-process run (approval).
 - Final technical report (paper-faithful vs our variants), comparison tables and plots for every figure, slides for a 10th-standard audience.
 
@@ -90,7 +91,7 @@ D-005 standalone strategy · D-006 arena substitute · D-007 parameters (eager 1
 **Application measurements (Fig. 12/13)** with the improved paper-faithful library plus named variants. NPB class B running (35302); Graph500/AWP measurements awaiting approval. Then final report and slides.
 
 ## 11. Exact next steps
-1. Ask the student to approve jobs 21 and 22; submit one at a time.
+1. Job 22 and 128-process runs: only after explicit approval.
 2. Finish `reports/FINAL_TECHNICAL_REPORT.md` (draft exists; Sec. 7.5/7.6/10 pending), 10th-standard slides.
 
 ## 12. PBS jobs and logs
@@ -119,6 +120,7 @@ D-005 standalone strategy · D-006 arena substitute · D-007 parameters (eager 1
 | 35265/35268/35270/35272/35273 | 16/20 | AWP smoke attempts and diagnosis (media files, 1 thread, 8x4/2x1 crash) → D-036 |
 | **35271** | 18 | NPB class A vbuf prefetch vs `nvp`, 72/72 verified; `npbvbufA_35271` |
 | **35274** | 16 | AWP smoke 6x6 240³, 4/4 correct; `awpsmoke_35274` |
+| **35303** | 21 | Graph500 SCALE 22/24, 64 ranks; walltime ended it in rep 3; 31/31 completed runs validated; `reports/JOB_35303_GRAPH500.md`; `g500_35303` |
 | **35302** | 19 | NPB class B 64 ranks, 126/126 verified, analysed: `reports/JOB_35302_NPB_CLASS_B.md`; log `…/output/student4_20261206_162013_150362778.out`; `npbB_35302` |
 
 ## 13. Do NOT repeat

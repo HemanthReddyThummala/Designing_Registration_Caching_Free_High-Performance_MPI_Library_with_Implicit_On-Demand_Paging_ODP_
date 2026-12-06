@@ -207,7 +207,7 @@ def bars(groups, title_txt, ylab, fname, value, logy=False, ref=None):
     paper = [v for v in variants if "_" not in v]
     tuned = [v for v in variants if "_" in v]
     sets = [s for s in (paper, tuned) if s]
-    fig, axes = plt.subplots(len(sets), 1, figsize=(max(6, 1.1 * len(groups) + 2), 3.2 * len(sets)),
+    fig, axes = plt.subplots(len(sets), 1, figsize=(max(10, 1.1 * len(groups) + 2), 3.2 * len(sets)),
                              squeeze=False)
     # colour follows the scheme (fixed slot per paper scheme); variants of the
     # same scheme are told apart by texture (hatch) + legend, never by new hues
