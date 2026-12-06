@@ -1,0 +1,265 @@
+# Reproducing "Designing Registration Caching Free High-Performance MPI Library with Implicit On-Demand Paging (ODP) of InfiniBand" on the NHPC cluster
+
+_Technical report, draft of 2026-12-06. Sections marked **PENDING** wait for jobs that have not finished or not yet been approved. Every number comes from a job listed in Appendix A; the per-job reports in `reports/` hold the full tables._
+
+**Paper:** M. Li, X. Lu, H. Subramoni, D. K. Panda, HiPC 2017, pp. 62–71, DOI 10.1109/HiPC.2017.00017.
+
+---
+
+## 1. Summary
+
+The paper registers the whole address space once with **implicit ODP** at `MPI_Init`. That removes the registration cache, and MPI pins no user memory. It proposes two rendezvous designs on top: **Basic** (packetized copies through pre-allocated buffers) and **Optimal** (zero-copy RTS → receiver posts the user buffer on a second QP and prefetches → CTS → sender IB SEND).
+
+We rebuilt this inside **MVAPICH2 2.3.7** (the authors' build is not public) and ran it on 8 nodes with Connect-IB adapters.
+
+| Result | Status |
+|---|---|
+| One registration per process, no registration cache, 0 MB pinned by MPI under implicit ODP | **Reproduced** (micro-benchmarks and every application) |
+| Verbs-level ODP behaviour: page-fault counts, first-iteration cost, RNR timer effect, bandwidth dip (Figs. 4–6) | **Reproduced** (qualitatively; different hardware) |
+| Eager range (≤ 16 KB): implicit schemes as fast as Pin-down (Fig. 11) | **Reproduced** |
+| Optimal ≈ Pin-down for large messages (Fig. 11), paper configuration | **Not reproduced**: 1.33–2.07× Pin-down latency. Causes identified and measured (Sec. 6.3) |
+| Optimal ≈ Pin-down with our named variants (same algorithm, no blocking prefetch, OS-side settings) | 1.00–1.04× latency from 256 KB, bandwidth 0.94–0.99× |
+| Applications (Fig. 12): NPB, Graph500, AWP-ODC run correctly with all four schemes | **Reproduced** (correctness); performance see Sec. 7 |
+| Application pinned memory (Fig. 13): Pin-down GBs vs implicit 0 | **Reproduced** for Pin-down vs implicit; Explicit-ODP differs (Sec. 7.4) |
+| 256 processes (Fig. 12b) | **Blocked**: the cluster has 160 cores |
+
+**Paper-faithful vs ours.** The library's defaults implement the paper's design. Every change that goes beyond the paper is a **separately named variant** that is switched on through environment variables, and every table names the variant it reports.
+
+## 2. Background (short)
+- **Registration (pinning).** The InfiniBand adapter (HCA) may only touch memory that is registered. Registration pins the pages, which is slow (tens of µs to ms). MPI libraries therefore keep a **registration cache**, which costs memory and complexity and keeps memory pinned.
+- **On-Demand Paging (ODP).**
+  - With ODP the HCA translates addresses itself and raises a **page fault** when a page is not mapped. The receiver answers the sender with an **RNR NAK** while the fault is served.
+  - The kernel can take pages away again (**invalidation**).
+  - *Explicit* ODP registers buffers one by one; *implicit* ODP registers the whole address space with one key.
+  - A **prefetch** verb maps pages ahead of use.
+- **Eager vs rendezvous.** Small messages are copied through pre-allocated buffers (eager). Large messages use a handshake and are sent without copies (rendezvous).
+
+## 3. What we built
+
+### 3.1 Stage 1: verbs-level benchmark and protocol prototype (2026-11/12)
+- `src/verbs_pingpong.c`: latency, bandwidth, registration cost and page-fault counts for pinned, explicit-ODP and implicit-ODP memory.
+- `src/proto_bench.c`: a two-process prototype of the four schemes (Pin-down, Explicit-ODP, Basic, Optimal), with full data validation.
+- Result reports: `JOB_34026_VERBS_RESULTS.md`, `JOB_34027_PROTOCOL_RESULTS.md`, `FOLLOWUP_34029_34030_RESULTS.md`.
+
+### 3.2 Stage 2: patched MVAPICH2 2.3.7 (D-027 onwards)
+- **Patch:** `mpi/patches/0001-odp-registration-modes.patch`, 10 files, about 740 lines.
+- **Build:** user-space, by `mpi/build_mvapich2.sh`.
+
+| Paper scheme (Table II) | MVAPICH2 settings |
+|---|---|
+| Pin-down | `MV2_ODP_MODE=pin`, RDMA-write rendezvous (RPUT), registration cache |
+| Explicit-ODP | `MV2_ODP_MODE=explicit`, RPUT, buffers ODP-registered through the cache + prefetch |
+| Implicit-ODP-Basic | `MV2_ODP_MODE=implicit`, packetized rendezvous R3 over send/recv |
+| Implicit-ODP-Optimal | `MV2_ODP_MODE=implicit`, `MV2_ODP_ZSR=1` (zero-copy send/recv rendezvous) |
+
+- **Paper mechanisms implemented:**
+  - one implicit registration at `MPI_Init`; the registration cache is bypassed;
+  - pre-allocated eager/packet buffers on the implicit key, **prefetched** when allocated (Sec. IV-A/C, D-035);
+  - Optimal on a **second set of RC QPs**: receiver posts the user buffer + prefetch → CTS → sender prefetch + one IB SEND;
+  - receive completion **without a FIN message** (Fig. 10b, D-034).
+- **Statistics:** `MV2_ODP_STATS=1` prints per process the registrations, cache lookups, pinned bytes, VmPin, zero-copy counts and node page-fault/invalidation counters.
+- **Settings needed in every scheme** (identical for all, so the comparison stays fair): `MV2_USE_SRQ=0`, `MV2_USE_RDMA_FAST_PATH=0`, zero-copy collectives off, eager threshold 16 KB (D-032).
+
+### 3.3 Named variants (our optimizations, never the default)
+
+| token | setting | purpose |
+|---|---|---|
+| `pf0` / `pf3` | `MV2_ODP_ZSR_PREFETCH=0` / `3` | no per-message prefetch / the paper's prefetch points moved to an asynchronous helper thread |
+| `rnr1` | `MV2_DEFAULT_MIN_RNR_TIMER=1` | 0.01 ms RNR wait instead of 0.64 ms (paper Fig. 6 "Tuned") |
+| `mpl` | `MV2_ODP_MEMPOLICY=local` | an explicit local memory policy; the kernel's NUMA balancing then skips the process (no kernel change) |
+| `mma` | `MALLOC_MMAP_MAX_=0 MALLOC_TRIM_THRESHOLD_=-1` | malloc keeps freed memory, so pages are not unmapped and re-faulted |
+| `fin` | `MV2_ODP_ZSR_FIN=1` | our earlier Optimal completion with a FIN message (ablation) |
+| `nvp` | `MV2_ODP_PREFETCH=0` | no prefetch of the pre-allocated buffers (ablation) |
+
+## 4. Environment vs paper
+
+| | Paper | Ours |
+|---|---|---|
+| Nodes / cores | 16 nodes, up to 256 processes | 8 nodes × 20 cores (2 × Xeon E5-2630 v4), 125 GB |
+| HCA | ConnectX-4 EDR 100 Gb/s | Connect-IB FW 10.10.5020, **3.97 GB/s measured** (≈ 3× slower) |
+| Software | MLNX_OFED 3.4, authors' MVAPICH2 | MLNX_OFED 4.3-1.0.1.0, CentOS 7.4, kernel 3.10.0-693, MVAPICH2 2.3.7 + our patch |
+| Implicit ODP | supported | **not advertised** by the device, but registration is accepted and works (page-fault counters, all data checks pass) — D-020/D-024 |
+| Kernel | — | NUMA balancing on, THP always (shared cluster; we may not change them) |
+
+## 5. Verbs level (Figs. 4–6) — job 34026
+- **Fig. 5 (pages per fault): reproduced.** One fault event per side; 2 pages up to 4 KB, then size/4 KB (up to 512 pages at 1 MB).
+- **Fig. 4a / Fig. 6 (first-iteration cost): mechanism reproduced.**
+  - First ODP iteration: 1.4–2.6 ms.
+  - At 1 MB the first iteration takes 1.1–5.8 ms and grows with the RNR timer code (1 → 17), then 270 µs. Paper: 2 500 µs, then 150 µs.
+  - Steady-state medians are equal to pinned memory.
+- **Fig. 4b (bandwidth dip): reproduced qualitatively.** 8 KB: 2 714 MB/s (ODP) vs 3 658 MB/s (pinned); −0.7 % at 1 MB.
+- **Registration cost:** pinned 29.8 µs (4 KB) to 6.7 ms (256 MB); one implicit registration 5.9 µs.
+
+## 6. MPI micro-benchmarks (Fig. 11, Fig. 13 idea)
+
+### 6.1 Correctness
+Every variant passes `mpi_odp_check`: 1 B–4 MB, fresh buffers, windows of 16 messages, unexpected messages, 0 errors (jobs 35252, 35262).
+
+### 6.2 Paper configuration (job 35252, 2 processes)
+
+| size | Explicit / Pin | Basic / Pin | Optimal / Pin | paper Optimal |
+|---|---|---|---|---|
+| 1 B – 64 KB | 1.00–1.01 | 0.85–0.96 | 0.91–1.01 | ≈ 1 |
+| 256 KB | 1.00 | 1.40 | 1.36 | 0.99 |
+| 1 MB | 1.00 | 1.94 | 2.04 | ≈ 1 |
+| 4 MB | 1.01 | 1.24 | 1.48 | ≈ 1 |
+
+- **Registration cache and pinning: reproduced.**
+  - Basic and Optimal: 1 registration per process, 0 cache lookups, 0 MB pinned by MPI.
+  - Pin-down: 100.7 MB peak.
+  - Explicit-ODP: 20.4 MB (pre-allocated buffers only).
+
+### 6.3 Why Optimal is slower here, and what fixes it (job 35262)
+The mandate named four gaps. Each one was traced to a measured cause.
+
+| Gap | Cause (evidence) | Effect | Fix (variant) |
+|---|---|---|---|
+| Optimal at 1.36–2.04× Pin-down | `ibv_exp_prefetch_mr` **blocks** on our driver. The paper treats prefetch as an asynchronous hint. | +9 µs (16 KB) to +20 µs (256 KB) per message | `pf0` or `pf3` |
+| | Extra FIN message (our early design) | +1–3 µs per message | **fixed in the default** (D-034, paper-faithful) |
+| | RNR wait 0.64 ms after receiver-side faults | 1 MB: 328 → 274 µs | `rnr1` |
+| 1 MB bump | OS invalidations (NUMA balancing scan, free/munmap) → re-fault → RNR NAK; 148–341 invalidations per run | 1.21–2.21× at 1 MB | `mpl` + `mma` → **0** invalidations, 1.01× |
+| 64-buffer degradation | Same invalidations; more pages in use, so more are hit | 64 KB: 112 µs vs Pin 24 µs | tuned: 27 µs |
+| Prefetch overhead | Blocking prefetch costs more than the faults it saves (5 840 pages prefetched to save ~4 300 faulted pages) | — | `pf3` keeps the paper's prefetch points off the critical path (+5 µs at small sizes, 1.01–1.02× ≥ 1 MB) |
+
+Latency, ratio to Pin-down (job 35262):
+
+| variant | 16 KB | 64 KB | 256 KB | 1 MB | 4 MB |
+|---|---|---|---|---|---|
+| **optimal (paper)** | 2.07 | 1.73 | 1.33 | 2.00 | 1.50 |
+| optimal_fin (ablation) | 2.33 | 1.83 | 1.35 | 2.21 | 1.55 |
+| optimal_pf0 | 1.25 | 1.15 | 1.05 | 1.21 | 1.02 |
+| optimal_pf3_rnr1_mpl_mma | 1.71 | 1.33 | 1.10 | 1.02 | 1.01 |
+| **optimal_pf0_rnr1_mpl_mma** | 1.20 | 1.12 | 1.04 | 1.01 | 1.00 |
+
+- Bandwidth of the best variant: 0.94–0.99× Pin-down at 256 KB–4 MB. The paper configuration reaches 0.30–0.82×.
+- **Remaining gap:** 1.12–1.20× (+2–3 µs) at 16–64 KB. This is the cost of the extra receive post on the second QP and polling a second CQ.
+
+### 6.4 Basic
+- Paper: 1.20× Pin-down at 256 KB (Fig. 11a). Ours: 1.08× at 256 KB, 1.49× at 1 MB, and 1.03× with the tuned variant (job 35259).
+- Basic copies through buffers. On our ≈ 3× slower link the copy cost is hidden better than in the paper.
+
+## 7. Applications (Fig. 12, Fig. 13)
+
+### 7.1 Set-up
+- **Applications:**
+  - NPB 3.4.2 (MPI);
+  - Graph500 3.0.0 reference BFS;
+  - AWP-ODC-OS (open successor of AWP-ODC, develop `436cc94`). We do **not** claim it is identical to the paper's AWP-ODC.
+- **Shared runner:** `cluster_scripts/lib_npb_run.sh`.
+- **Analysis:** `analysis/app_analyze.py`.
+- **Placement:** whole nodes (`place=scatter:excl`).
+- **Correctness criteria:**
+  - NPB: built-in verification;
+  - Graph500: built-in BFS validation of all 64 roots;
+  - AWP: a non-zero receiver record, md5-identical to Pin-down.
+- **Application-specific settings (D-036), the same for every scheme:**
+  - Graph500: `MV2_USE_SHMEM_COLL=0`. MVAPICH2's lazy two-level communicator setup deadlocks inside Graph500's nonblocking barrier.
+  - AWP: 36 ranks × 2 OpenMP threads, a 6 × 6 decomposition, `MV2_ENABLE_AFFINITY=0`, and a homogeneous medium from placeholder files.
+
+### 7.2 NPB class A, 64 ranks (jobs 35263 and 35271) — all 152 runs verified
+Time ratio to Pin-down. Job 35271 includes the vbuf-prefetch fix D-035; job 35263 predates it.
+
+| bench | Basic (35263) | Optimal (35263) | Basic (35271) | Optimal (35271) | Basic rnr1_mpl_mma (35271) | Optimal pf3_rnr1_mpl_mma (35271) |
+|---|---|---|---|---|---|---|
+| BT | 1.99 | 2.82 | 1.89 | 2.46 | 0.82 | 1.12 |
+| CG | 8.35 | 1.93 | 1.55 | 1.42 | 1.01 | 0.85 |
+| EP | 0.93 | 0.88 | 1.58 | 0.92 | 1.45 | 1.06 |
+| FT | 450 | 48.3 | **0.96** | **1.10** | 0.82 | 1.33 |
+| IS | 89.6 | 108 | **0.48** | **0.48** | 0.37 | 0.41 |
+| LU | 4.54 | 4.68 | 3.65 | 3.72 | 0.92 | 1.15 |
+| MG | 19.3 | 17.7 | 2.90 | 3.51 | 0.67 | 1.53 |
+| SP | 2.17 | 3.63 | 2.37 | 2.44 | 1.05 | 1.44 |
+
+- **Prefetching the pre-allocated buffers (paper IV-A, D-035) was the largest single fix.**
+  - Without it, every first touch of a freshly grown buffer pool page-faults on the receiver.
+  - FT Basic: 88.1 s → 0.49 s. IS: 17.5 s → 0.49 s.
+- **With the paper configuration, LU/SP/BT/MG are still 2.4–3.7× Pin-down.**
+  - The counters show tens of thousands of HCA faults and 7 000–22 000 invalidations per run.
+  - With `rnr1_mpl_mma`, invalidations drop to tens and times come close to Pin-down (0.67–1.53×).
+  - The application gap therefore has the same OS-side cause as the micro-benchmark gap.
+- **Caveat:** the class-A runs take 0.2–30 s, so short runs (EP, IS, MG) vary run to run. Job 35271's Pin-down times were higher than job 35263's (other jobs of ours ran on the remaining nodes). The class-B measurement (Sec. 7.3) uses 3 repetitions and runs alone.
+
+### 7.3 NPB class B, 64 ranks (job 35302) — **PENDING**
+Script `19_npb_classB.pbs`, 3 repetitions, benchmarks CG, EP, FT, IS, MG, LU. Variants: pin, explicit, basic, optimal, pin_rnr1_mpl_mma, basic_rnr1_mpl_mma, optimal_pf3_rnr1_mpl_mma.
+
+### 7.4 Pinned memory per job (Fig. 13)
+Sum over 64 processes of MPI-pinned memory, class A (job 35263):
+
+| bench | Pin-down | Explicit-ODP | Basic / Optimal |
+|---|---|---|---|
+| EP | 715 MB | 715 MB | **0** |
+| CG | 752 MB | 752 MB | **0** |
+| LU | 758 MB | 755 MB | **0** |
+| FT | 3 783 MB | 3 469 MB | **0** |
+| IS | 3 476 MB | 3 477 MB | **0** |
+
+- **Pin-down vs implicit: reproduced.** Gigabytes vs zero. The kernel's VmPin of ~11 MB per process under implicit ODP comes from the driver and queues, not from MPI registrations.
+- **Explicit-ODP vs Pin-down: not reproduced.** Paper: Explicit 172 MB vs Pin-down 2.3 GB.
+  - In MVAPICH2 2.3.7 the pinned total is dominated by the **pre-allocated buffer pools**: about 11 MB per process at start, growing to about 54 MB per process in all-to-all codes (FT, IS). The registration cache adds only up to ~5 MB per process.
+  - Explicit-ODP pins those pools exactly as Pin-down does.
+  - The paper's Explicit-ODP design (SC16, [7]) is not public. It probably also used ODP for these pools, or smaller ones.
+
+### 7.5 Graph500 (job 35269 smoke; measurement job 21 **awaiting approval**)
+SCALE 20/22, edge factor 16, 64 ranks, all runs validated. Mean BFS time ratio to Pin-down:
+
+| SCALE | Explicit | Basic | Optimal |
+|---|---|---|---|
+| 20 | 0.96 | 1.90 | 1.58 |
+| 22 | 1.03 | 1.40 | 1.55 |
+
+- Pinned memory: Pin-down 803 MB, Explicit 778 MB, implicit 0.
+- Implicit schemes show ~100 000 faults and 25 000–30 000 invalidations per run. This is the same OS-side pattern as NPB.
+- Job 21 (SCALE 22/24, 3 repetitions, 7 variants) measures whether the tuned variants close the gap.
+
+### 7.6 AWP-ODC-OS (job 35274 smoke; measurement job 22 **awaiting approval**)
+240³ grid, 36 ranks × 2 threads, 100 steps. All four schemes produce the identical receiver record (md5), with 95 non-zero steps.
+
+| | Pin-down | Explicit | Basic | Optimal |
+|---|---|---|---|---|
+| s / step | 0.267 | 0.249 (0.93×) | 0.289 (1.08×) | 0.250 (0.94×) |
+| pinned (sum) | 423 MB | 370 MB | **0** | **0** |
+
+The paper also reports AWP-ODC at close to Pin-down. One repetition, so this is an indication only; job 22 repeats it 3 times at 360³.
+
+## 8. Not reproduced, and why
+
+| Item | Reason | Class |
+|---|---|---|
+| Optimal ≈ Pin-down in the paper configuration (Fig. 11) | blocking prefetch verb on Connect-IB/MLNX_OFED 4.3; OS invalidations on a cluster with NUMA balancing on. Our variants close the gap; the algorithm is unchanged. | MM (explained) |
+| Fig. 12b, 256 processes | cluster has 160 cores | BL |
+| 128 processes (Fig. 12a scale) | possible on the whole cluster; needs approval (64-rank runs used so far) | IM |
+| Explicit-ODP pinned memory (Fig. 13) | MVAPICH2 2.3.7 pins its buffer pools; the SC16 design is not public | MM (explained) |
+| Absolute numbers | different HCA (≈ 3× slower link), CPUs, OFED | — |
+| Vendor-supported implicit ODP | capability bit not set; it works, but undocumented | BL (documented) |
+
+## 9. Threats to validity
+- Node-wide fault counters include other processes on the node (the jobs used whole nodes, so this is mostly our own ranks).
+- Class-A runs are short and were partly measured while other jobs of ours ran on other nodes.
+- Few repetitions in the smoke runs.
+- The Optimal protocol is our reconstruction from the paper's text.
+- AWP-ODC-OS is not the paper's exact code version.
+
+## 10. Conclusion — **to be finalised after Sec. 7.3, 7.5 and 7.6**
+The core claim, **registration-cache-free MPI with zero MPI-pinned memory through one implicit ODP registration**, holds on our hardware, from two-process micro-benchmarks up to three applications at 64 processes, with every result verified.
+
+The performance claim (Optimal ≈ Pin-down) does not hold in the paper's exact configuration on this platform, for two measured reasons:
+1. the prefetch verb blocks;
+2. the kernel invalidates ODP pages.
+
+With named per-process variants that keep the paper's algorithm, it does hold from 256 KB up in micro-benchmarks, and it nearly holds for the class-A applications.
+
+## Appendix A — Jobs
+See `CHATGPT_HANDOVER.md` §12 for the full table. Main data jobs:
+- verbs level: 34026;
+- prototype: 34027, 34029, 34030;
+- MPI micro-benchmarks: 35252, 35253, 35259, 35262;
+- NPB: 35255, 35263, 35271, 35302;
+- Graph500: 35269;
+- AWP: 35274.
+
+## Appendix B — Reproduce
+1. **Build:** `mpi/build_mvapich2.sh` builds the patched library into `/home/student4/BT2024105/mpi_work/install`.
+2. **Submit:** run `qsub cluster_scripts/<NN>_*.pbs`. Results go to `/home/student4/.pbs_route/output/odp_results/<name>_<JOBID>/`.
+3. **Analyse:**
+   - micro-benchmarks: `python analysis/mpi_variants.py results/<folder> pin`;
+   - applications: `python -X utf8 analysis/app_analyze.py results/<folder> --title "..."`.
