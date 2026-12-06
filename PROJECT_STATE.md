@@ -1,6 +1,6 @@
 # PROJECT STATE
 
-_Last updated: 2026-12-05 night (assistant) — "maximum faithful reproduction" mandate: paper audit (`reports/PAPER_AUDIT_CHECKLIST.md`), Optimal made paper-faithful (no FIN, D-034), NPB / Graph500 / AWP-ODC jobs running. Main status record (history: PROGRESS_LOG.md, reasons: DECISIONS.md, consolidated context: CHATGPT_HANDOVER.md)._
+_Last updated: 2026-12-06 (assistant) — "maximum faithful reproduction" mandate: paper audit (`reports/PAPER_AUDIT_CHECKLIST.md`); Optimal paper-faithful (no FIN, D-034); vbuf prefetch (D-035); application settings (D-036); NPB class A + B verified and analysed (35263, 35271, 35302); Graph500 and AWP-ODC-OS smokes correct (35269, 35274); final technical report drafted (`reports/FINAL_TECHNICAL_REPORT.md`). Main status record (history: PROGRESS_LOG.md, reasons: DECISIONS.md, consolidated context: CHATGPT_HANDOVER.md)._
 
 ## Reproduction objective
 Reproduce and evaluate, as faithfully as our cluster allows, the HiPC 2017 paper
@@ -104,17 +104,16 @@ Legend: ✅ VERIFIED (raw output read by the assistant from the cluster) · 🟢
 - Verdicts (D-026): prefetch cost = main cause in 32 KB–1 MB **supported**; NUMA-balancing invalidations at ≥ 2 MB **plausible, unproven**; Basic copy-hiding and RNR explanations **untested**.
 
 ## Pending work
-1. Analyse jobs 35262 (job 14: no-FIN vs FIN Optimal), 35263 (job 12: NPB class A variants), 35264 (job 15: Graph500 smoke), 35265 (job 16: AWP-ODC smoke).
-2. NPB measurement (approved): class B, 64 ranks, 4 paper schemes + best variants, repetitions; Fig. 13 pinned-memory sums from the same runs.
-3. Graph500 / AWP-ODC measurement runs after their smoke tests pass (bounded jobs).
-4. 128-process (8-node, whole cluster) runs matching the paper's Fig. 12a scale — **needs the student's approval**.
-5. Update `reports/PAPER_AUDIT_CHECKLIST.md`, comparison tables, plots; final technical report (paper-faithful vs our variants); slides (10th-standard level).
+1. Graph500 measurement (job 21, `21_graph500_measure.pbs`, ~60 min, 4 nodes) and AWP-ODC-OS measurement (job 22, `22_awp_measure.pbs`, ~35 min, 4 nodes): scripts committed, **awaiting the student's approval**; run one at a time, alone.
+2. Optional (approval): 128-process whole-cluster NPB run (paper Fig. 12a scale); refresh micro-benchmarks (jobs 11/14) with the D-035 library.
+3. Finish `reports/FINAL_TECHNICAL_REPORT.md` (Sec. 7.5, 7.6, 10), slides (10th-standard level).
 
 ## Current blockers
 - None technical. PBS: only compute00/05/07 report 40 cpus, so jobs use `select=N:ncpus=20 + place=scatter:excl` (D-034).
+- Fig. 12b (256 processes): blocked, cluster has 160 cores.
 
 ## Exact next action
-Analyse job 14 → update the audit checklist; then submit the NPB class-B measurement and the Graph500/AWP measurement jobs once their smoke tests pass.
+Get the student's decision on jobs 21/22; meanwhile work on the slides and report.
 
 ## Where results are
 - **Job 34026:** cluster `/home/student4/.pbs_route/output/odp_results/verbs_34026/` (95 files); laptop copy `results/verbs_34026/` (92 entries, executables excluded; uncommitted); job log `/home/student4/.pbs_route/output/student4_20261201_212155_807324595.out/.err`.
@@ -127,3 +126,4 @@ Analyse job 14 → update the audit checklist; then submit the NPB class-B measu
 - Jobs 35253 (`mpirnr_`), 35255 (`npbsmoke_`), 35258 (`zsrdiag_`), 35259 (`mpivar_`): `/home/student4/.pbs_route/output/odp_results/<name>_<JOBID>/`; local copies of the micro jobs in `results/`.
 - Jobs 35262 `zsrfin_`, 35263 `npbvarA_`, 35264 `g500smoke_`, 35265 `awpsmoke_` (running/queued 2026-12-05).
 - Future jobs: `/home/student4/.pbs_route/output/odp_results/<name>_<JOBID>/`.
+- **Jobs 35262–35302 (MPI variants, NPB, Graph500, AWP):** cluster `/home/student4/.pbs_route/output/odp_results/<name>_<JOBID>/` with names `zsrfin_35262`, `npbvarA_35263`, `g500smoke_35269`, `npbvbufA_35271`, `awpsmoke_35274`, `npbB_35302`; local copies under `results/` (uncommitted); reports `reports/JOB_35262_ZSR_COMPLETION.md`, `reports/JOB_35302_NPB_CLASS_B.md`; figures `reports/figures_app/`.

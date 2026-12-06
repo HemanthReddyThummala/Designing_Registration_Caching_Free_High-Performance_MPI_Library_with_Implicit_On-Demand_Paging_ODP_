@@ -19,7 +19,7 @@ We rebuilt this inside **MVAPICH2 2.3.7** (the authors' build is not public) and
 | Eager range (≤ 16 KB): implicit schemes as fast as Pin-down (Fig. 11) | **Reproduced** |
 | Optimal ≈ Pin-down for large messages (Fig. 11), paper configuration | **Not reproduced**: 1.33–2.07× Pin-down latency. Causes identified and measured (Sec. 6.3) |
 | Optimal ≈ Pin-down with our named variants (same algorithm, no blocking prefetch, OS-side settings) | 1.00–1.04× latency from 256 KB, bandwidth 0.94–0.99× |
-| Applications (Fig. 12): NPB, Graph500, AWP-ODC run correctly with all four schemes | **Reproduced** (correctness); performance see Sec. 7 |
+| Applications (Fig. 12): NPB, Graph500, AWP-ODC run correctly with all four schemes | **Reproduced** (correctness). Performance (Sec. 7): paper configuration 1.0–3.0× Pin-down on NPB class B (FT 5–33×). With our named variants 0.84–1.12× (Optimal on CG 1.38×). |
 | Application pinned memory (Fig. 13): Pin-down GBs vs implicit 0 | **Reproduced** for Pin-down vs implicit; Explicit-ODP differs (Sec. 7.4) |
 | 256 processes (Fig. 12b) | **Blocked**: the cluster has 160 cores |
 
@@ -179,8 +179,33 @@ Time ratio to Pin-down. Job 35271 includes the vbuf-prefetch fix D-035; job 3526
   - The application gap therefore has the same OS-side cause as the micro-benchmark gap.
 - **Caveat:** the class-A runs take 0.2–30 s, so short runs (EP, IS, MG) vary run to run. Job 35271's Pin-down times were higher than job 35263's (other jobs of ours ran on the remaining nodes). The class-B measurement (Sec. 7.3) uses 3 repetitions and runs alone.
 
-### 7.3 NPB class B, 64 ranks (job 35302) — **PENDING**
-Script `19_npb_classB.pbs`, 3 repetitions, benchmarks CG, EP, FT, IS, MG, LU. Variants: pin, explicit, basic, optimal, pin_rnr1_mpl_mma, basic_rnr1_mpl_mma, optimal_pf3_rnr1_mpl_mma.
+### 7.3 NPB class B, 64 ranks (job 35302) — 126/126 verified
+- Benchmarks: the paper's class-B set (CG, EP, FT, IS, MG, LU).
+- 3 repetitions; the job ran alone on the cluster.
+- Full tables: `JOB_35302_NPB_CLASS_B.md`.
+
+Time ratio to Pin-down (mean of 3):
+
+| bench | Pin-down (s) | Explicit | Basic | Optimal | Basic rnr1_mpl_mma | Optimal pf3_rnr1_mpl_mma |
+|---|---|---|---|---|---|---|
+| CG | 26.6 | 0.95 | 1.32 | 1.43 | 0.94 | 1.38 |
+| EP | 1.88 | 0.97 | 1.02 | 1.01 | 0.94 | 0.98 |
+| FT | 4.96 | 2.09 | 33.5 | 5.35 | 0.99 | 1.12 |
+| IS | 1.02 | 2.41 | 0.99 | 1.36 | 0.84 | 1.03 |
+| LU | 16.8 | 1.02 | 2.90 | 2.98 | 1.00 | 1.03 |
+| MG | 3.10 | 0.93 | 3.03 | 2.99 | 0.99 | 1.11 |
+
+**Paper configuration.**
+- Basic and Optimal are 1.0–3.0× Pin-down, except FT: 5.35× for Optimal and 33.5× for Basic.
+- These runs show 20 000–665 000 HCA page faults and up to 327 000 invalidations.
+
+**Named variants.**
+- With the variants, invalidations drop to ≤ 30 and the schemes reach Pin-down level:
+  - Basic: 0.84–1.00×;
+  - Optimal: 0.98–1.12×, except CG at 1.38×. CG sends many medium-size messages, which pay the per-message overhead of the async prefetch thread and of the second QP (Sec. 6.3).
+- So with tuning, Basic beats Optimal here, the opposite of the paper's ranking. The likely reason is our ≈ 3× slower link, which hides Basic's copy cost.
+
+![NPB class B](figures_app/npbB_35302_time.png)
 
 ### 7.4 Pinned memory per job (Fig. 13)
 Sum over 64 processes of MPI-pinned memory, class A (job 35263):
@@ -192,6 +217,7 @@ Sum over 64 processes of MPI-pinned memory, class A (job 35263):
 | LU | 758 MB | 755 MB | **0** |
 | FT | 3 783 MB | 3 469 MB | **0** |
 | IS | 3 476 MB | 3 477 MB | **0** |
+| FT class B (job 35302) | 4 642 MB | 3 454 MB | **0** |
 
 - **Pin-down vs implicit: reproduced.** Gigabytes vs zero. The kernel's VmPin of ~11 MB per process under implicit ODP comes from the driver and queues, not from MPI registrations.
 - **Explicit-ODP vs Pin-down: not reproduced.** Paper: Explicit 172 MB vs Pin-down 2.3 GB.
@@ -239,7 +265,7 @@ The paper also reports AWP-ODC at close to Pin-down. One repetition, so this is 
 - The Optimal protocol is our reconstruction from the paper's text.
 - AWP-ODC-OS is not the paper's exact code version.
 
-## 10. Conclusion — **to be finalised after Sec. 7.3, 7.5 and 7.6**
+## 10. Conclusion — **to be finalised after Sec. 7.5 and 7.6**
 The core claim, **registration-cache-free MPI with zero MPI-pinned memory through one implicit ODP registration**, holds on our hardware, from two-process micro-benchmarks up to three applications at 64 processes, with every result verified.
 
 The performance claim (Optimal ≈ Pin-down) does not hold in the paper's exact configuration on this platform, for two measured reasons:

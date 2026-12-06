@@ -28,9 +28,9 @@ Evidence: job reports in `reports/`, decisions in `DECISIONS.md`.
 | Table II | Legend: Pin-down, Explicit-ODP, Implicit-ODP-Basic, Implicit-ODP-Optimal | **R** | Same four schemes as MVAPICH2 runtime settings (D-027). |
 | Fig. 11a | OSU latency: equal below 16 KB; Basic +20 % at 256 KB; Optimal = Pin-down | **R** ≤ 8 KB (0.97–1.00×); Optimal: **MM** in paper config (1.3–2.1×), **R** with variants from 256 KB (1.00–1.04×), residual 1.12–1.20× at 16–64 KB | Jobs 35259, 35262 (16 KB eager, D-032). Basic: 1.08× at 256 KB (paper 1.20×), 1.49× at 1 MB. |
 | Fig. 11b | OSU bandwidth: Basic −34 % at 256 KB; Optimal = Pin-down (+30 % vs Basic) | **MM** paper config; **R** ≥ 256 KB with variants | Job 35262: Optimal paper config 0.30–0.82×; `optimal_pf0_rnr1_mpl_mma` 0.94–0.99× at 256 KB–4 MB. Basic vs Optimal ordering: see job 35259. |
-| Fig. 12a | NPB class B (CG, EP, FT, IS, MG, LU; SP missing) + AWP-ODC + Graph500, **128 processes** | **IM** (in progress) | NPB class A 64 ranks: all 4 schemes verified (35255, 35263). Graph500 3.0.0 smoke 35264, AWP-ODC-OS smoke 35265. NPB class B measurement next. 128 processes = 8 nodes × 16 (whole cluster), needs approval. |
+| Fig. 12a | NPB class B (CG, EP, FT, IS, MG, LU; SP missing) + AWP-ODC + Graph500, **128 processes** | NPB: **MM** paper config (explained), near **R** with variants; Graph500/AWP: **IM** (smoke only) | NPB class B, 64 ranks, job 35302: 126/126 verified. Paper config 1.0–3.0× Pin-down (FT 5.35×/33.5×), caused by HCA faults after invalidations. Variants: Basic 0.84–1.00×, Optimal 0.98–1.12× (CG 1.38×). `reports/JOB_35302_NPB_CLASS_B.md`. Graph500 (35269) and AWP (35274) smokes are correct; measurement jobs 21/22 await approval. 128 processes need approval. |
 | Fig. 12b | Same with **256 processes** | **BL** | The cluster has 8 × 20 = 160 cores. At most a reduced-scale analogue is possible. |
-| Fig. 13 | Pinned buffer size per job: Pin-down ~2.3 GB (128 procs), Explicit 172 MB, Implicit 0 | **IM** | Per-process counters exist (2-process result **R**); the application-level sum comes with the NPB runs. |
+| Fig. 13 | Pinned buffer size per job: Pin-down ~2.3 GB (128 procs), Explicit 172 MB, Implicit 0 | **R** Pin-down vs implicit; **MM** Explicit | Class B (35302): Pin-down 715–4 642 MB, Basic/Optimal 0 MB; Explicit 715–3 454 MB, because MVAPICH2's buffer pools are pinned in Explicit too. |
 
 ## B. Algorithms and mechanisms
 
@@ -55,5 +55,5 @@ Evidence: job reports in `reports/`, decisions in `DECISIONS.md`.
 | 3 | 64-buffer degradation | **Explained / fixed by variants**: 64 KB 112 µs → 27 µs (Pin-down 24 µs). |
 | 4 | Prefetch overhead | **Measured**: platform difference (blocking verb); async variant pf3. |
 | 5 | Basic large messages | 1.08× at 256 KB (paper 1.20×), 1.49× at 1 MB, tuned 1.03× (job 35259). Remaining: copy cost (expected by the paper). |
-| 6 | Applications | NPB A verified; class-B measurement, Graph500, AWP-ODC in progress. Fig. 12b (256 processes) **BL**: cluster has 160 cores. |
-| 7 | Fig. 13 application pinned memory | From `sum_pinned_MB` / `sum_vmpin_MB` of the NPB runs (in progress). |
+| 6 | Applications | NPB A and B verified (152 + 126 runs). Class-B gap explained (invalidations); variants close it, except Optimal on CG. Graph500/AWP measurements (jobs 21/22) await approval. Fig. 12b (256 processes) **BL**: cluster has 160 cores. |
+| 7 | Fig. 13 application pinned memory | **Done** (job 35302): implicit 0 MB vs Pin-down up to 4.6 GB. Explicit-ODP pins its buffer pools (MM, explained). |

@@ -71,10 +71,9 @@ _Last updated: 2026-12-06 (MPI improvements D-034/D-035, application runs NPB/Gr
   - NPB 3.4.2 smoke 35255, class-A variants 35263 (80/80 verified) and vbuf-prefetch comparison 35271 (72/72 verified). Pinned memory: Pin-down 715–3 783 MB summed, Basic/Optimal 0 MB (**Fig. 13 reproduced**). Paper-config Optimal still ~3× Pin-down on LU/SP/BT (invalidations); tuned variants near Pin-down.
   - Graph500 smoke 35269 (needs `MV2_USE_SHMEM_COLL=0`, D-036): 8/8 validated; SCALE 22 BFS mean Pin 0.52 s, Explicit 0.53, Basic 0.72, Optimal 0.80 s.
   - AWP-ODC-OS smoke 35274 (36 ranks × 2 threads, 6×6, 240³, D-036): 4/4 correct (checkpoint md5 identical to Pin-down); s/step Pin 0.267, Explicit 0.249, Basic 0.289, Optimal 0.250. AWP-ODC-OS is the open successor of the paper's AWP-ODC, not proven identical.
-  - **Job 35302** (script 19, NPB class B, 64 ranks, 3 reps, 7 variants): running 2026-12-06, results `odp_results/npbB_35302/`.
+  - **Job 35302** (script 19, NPB class B, 64 ranks, 3 reps, 7 variants): 126/126 verified. Paper config 1.0–3.0× Pin-down (FT 5.35×/33.5×); variants: Basic 0.84–1.00×, Optimal 0.98–1.12× (CG 1.38×). `reports/JOB_35302_NPB_CLASS_B.md`.
 
 ## 7. Not yet completed
-- Analyse job 35302 (NPB class B).
 - Jobs 21 (Graph500 measurement, SCALE 22/24, ~60 min, 4 nodes) and 22 (AWP measurement, 360³, ~35 min, 4 nodes): scripts committed, **need the student's approval** before submission; run alone.
 - Optional: refresh micro-benchmark numbers (jobs 11/14) with the vbuf-prefetch library; 128-process run (approval).
 - Final technical report (paper-faithful vs our variants), comparison tables and plots for every figure, slides for a 10th-standard audience.
@@ -91,9 +90,8 @@ D-005 standalone strategy · D-006 arena substitute · D-007 parameters (eager 1
 **Application measurements (Fig. 12/13)** with the improved paper-faithful library plus named variants. NPB class B running (35302); Graph500/AWP measurements awaiting approval. Then final report and slides.
 
 ## 11. Exact next steps
-1. When 35302 ends: copy `odp_results/npbB_35302/` (txt files) to `results/npbB_35302`, run `python -X utf8 analysis/app_analyze.py results/npbB_35302 --title "NPB class B, 64 ranks (job 35302)"`, write report, update checklist (Fig. 12a/13).
-2. Ask the student to approve jobs 21 and 22; submit one at a time.
-3. Final report, comparison tables, plots, 10th-standard slides.
+1. Ask the student to approve jobs 21 and 22; submit one at a time.
+2. Finish `reports/FINAL_TECHNICAL_REPORT.md` (draft exists; Sec. 7.5/7.6/10 pending), 10th-standard slides.
 
 ## 12. PBS jobs and logs
 | Job | Script | Outcome |
@@ -121,7 +119,7 @@ D-005 standalone strategy · D-006 arena substitute · D-007 parameters (eager 1
 | 35265/35268/35270/35272/35273 | 16/20 | AWP smoke attempts and diagnosis (media files, 1 thread, 8x4/2x1 crash) → D-036 |
 | **35271** | 18 | NPB class A vbuf prefetch vs `nvp`, 72/72 verified; `npbvbufA_35271` |
 | **35274** | 16 | AWP smoke 6x6 240³, 4/4 correct; `awpsmoke_35274` |
-| **35302** | 19 | NPB class B 64 ranks, running; log `…/output/student4_20261206_162013_150362778.out`; `npbB_35302` |
+| **35302** | 19 | NPB class B 64 ranks, 126/126 verified, analysed: `reports/JOB_35302_NPB_CLASS_B.md`; log `…/output/student4_20261206_162013_150362778.out`; `npbB_35302` |
 
 ## 13. Do NOT repeat
 - Do not re-run jobs 02 (34026), 03 (34027), 05 (34029) or 06 (34030) as they are — all complete and analysed; only changed experiments (e.g. deferred experiment (c)) are worth new jobs.
