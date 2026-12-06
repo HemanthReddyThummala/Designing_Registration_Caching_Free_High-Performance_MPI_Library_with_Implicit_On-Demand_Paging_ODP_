@@ -46,4 +46,25 @@ _Prepared 2026-12-06. Nothing described here has been submitted; every job below
 - **Largest meaningful run:** 64 ranks (8 × 8) × 2 threads = 128 cores on 8 nodes; 81 ranks (9 × 9) would need 162 cores. That run could use the paper's 512³ input. **It would still be a substitute workload** (see `JOB22_AWP_BRIEF.md`), not the paper's AWP-ODC run.
 
 ## 6. Graph500 timing (job 35303, 64 ranks) and SCALE-26 estimate
-_Filled in from job 35303._
+**Measured.** Job 35303, Pin-down, 64 ranks; wall time per run including graph generation, construction, 64 BFS and validation:
+
+| SCALE | wall time per run | mean BFS time | harmonic-mean TEPS |
+|---|---|---|---|
+| 22 | 2.0 min | 0.54 s | 1.25 × 10⁸ |
+| 24 | 4.9 min | 1.19 s | 2.25 × 10⁸ |
+
+**SCALE-26 estimate.**
+- Going from SCALE 22 to 24 multiplied the run time by 2.5 for 4× the edges.
+- Extrapolating gives **≈ 12–20 min per run at SCALE 26** for Pin-down at 64 ranks. The implicit schemes are slower (1.4–1.9× BFS time in the smoke test 35269).
+- At 128 ranks per-rank work halves but communication grows. Assume a similar order.
+
+| plan | runs | estimated time |
+|---|---|---|
+| 4 paper schemes × 1 repetition | 4 | ≈ 1–1.5 h, whole cluster |
+| 7 variants × 3 repetitions | 21 | ≈ 6–8 h, whole cluster (not reasonable on a shared cluster) |
+
+**Recommendation.** If the paper's SCALE 26 is wanted, run one 128-rank job with the 4 paper schemes, 1 repetition, and SCALE 26 only, with a 2 h limit. It would follow a successful 128-rank NPB smoke test. Approval required.
+
+**Effect on job 35303 itself.**
+- One repetition of 7 variants × SCALE 22 + 24 takes ≈ 60–70 min, so the 2 h limit ends the job during repetition 2. The earlier estimate of ~60 min for the whole job was wrong.
+- Repetitions are the outer loop, so repetition 1 is complete for every variant. Repetition 2 is complete for the variants that finished before the limit.
