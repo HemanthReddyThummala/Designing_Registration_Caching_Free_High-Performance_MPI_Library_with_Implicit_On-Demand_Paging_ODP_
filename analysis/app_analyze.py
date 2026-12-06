@@ -100,6 +100,7 @@ for f in files:
     bench, var, rep = m.group(1), m.group(2), int(m.group(3))
     text = open(f, errors="replace").read()
     extra = ""
+    awp_md5 = ""
     if bench.startswith("g500"):
         val = num(r"bfs  mean_time:\s+([\d.eE+-]+)", text)
         teps = num(r"bfs  harmonic_mean_TEPS:\s+!\s+([\d.eE+-]+)", text)
@@ -126,7 +127,6 @@ for f in files:
         extra = f"{mpi:.3g}" if mpi is not None else ""
         awp_md5 = md5
     else:
-        awp_md5 = ""
         val = num(r"Time in seconds\s*=\s*([\d.]+)", text)
         ok = val is not None and re.search(r"Verification\s*=\s*SUCCESSFUL", text) is not None
     nproc, pin, vm, faults, inval = stats_lines(text)
