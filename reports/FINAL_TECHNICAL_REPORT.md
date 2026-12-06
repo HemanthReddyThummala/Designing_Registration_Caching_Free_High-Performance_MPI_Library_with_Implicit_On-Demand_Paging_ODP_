@@ -222,8 +222,8 @@ Sum over 64 processes of MPI-pinned memory, class A (job 35263):
 - **Pin-down vs implicit: reproduced.** Gigabytes vs zero. The kernel's VmPin of ~11 MB per process under implicit ODP comes from the driver and queues, not from MPI registrations.
 - **Explicit-ODP vs Pin-down: not reproduced.** Paper: Explicit 172 MB vs Pin-down 2.3 GB.
   - In MVAPICH2 2.3.7 the pinned total is dominated by the **pre-allocated buffer pools**: about 11 MB per process at start, growing to about 54 MB per process in all-to-all codes (FT, IS). The registration cache adds only up to ~5 MB per process.
-  - Explicit-ODP pins those pools exactly as Pin-down does.
-  - The paper's Explicit-ODP design (SC16, [7]) is not public. It probably also used ODP for these pools, or smaller ones.
+  - Explicit-ODP pins those pools exactly as Pin-down does. That matches the paper's own definition (Sec. V-D: "For the Explicit-ODP scheme, only the preallocated buffers are pinned in memory").
+  - The difference is therefore the **size of the pre-allocated pools**: about 11–54 MB per process in MVAPICH2 2.3.7 here, against ≈ 1.3 MB per process implied by the paper's 172 MB / 128 processes. The pool size is a property of the library version and its defaults, not of the ODP design. The paper's Explicit-ODP implementation (SC16, [7]) is not public, so this cannot be checked further.
 
 ### 7.5 Graph500 (job 35269 smoke; measurement job 21 **awaiting approval**)
 SCALE 20/22, edge factor 16, 64 ranks, all runs validated. Mean BFS time ratio to Pin-down:
