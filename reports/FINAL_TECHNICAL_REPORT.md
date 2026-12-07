@@ -243,6 +243,8 @@ Mean BFS time, ratio to Pin-down:
   - Graph500 aggregates its messages into 32 KB buffers, so Optimal sends ~666 000 zero-copy messages per process per SCALE-24 run.
   - Each one pays the per-message overhead measured in Sec. 6.3: the prefetch call, and the receive post on the second QP.
 - **Comparability:** the paper used SCALE 26 at 128/256 processes, so only the ranking of the schemes is compared; absolute times are not.
+- **Follow-up without prefetch (job 35312):** `optimal_pf0_rnr1_mpl_mma` produced **no result**. Both runs hung before MPI start-up finished, on a node set never used before (`JOB_35312_GRAPH500_PF0.md`). The question stays open.
+- **Overhead investigation:** see `OPTIMAL_OVERHEAD_INVESTIGATION.md`. Most of Optimal's per-message cost here is the blocking prefetch verb, which is a platform property. Faithful implementation tuning (`zl`) is implemented but not yet measured.
 
 ### 7.6 AWP-ODC-OS (job 35274 smoke; measurement job 22 **awaiting approval**)
 240³ grid, 36 ranks × 2 threads, 100 steps. All four schemes produce the identical receiver record (md5), with 95 non-zero steps.

@@ -2,6 +2,14 @@
 
 _Prepared 2026-12-07 for the student's review. **Nothing here is submitted.** Each job needs explicit approval. Background figures: `SCALE_128_FEASIBILITY.md`. Job scripts are prepared under `cluster_scripts/24_…`–`27_…` so they can be reviewed before submission._
 
+## Prerequisite added 2026-12-07 (job 35312)
+- Job 35312 hung before MPI start-up on compute00/05/06/07 (`JOB_35312_GRAPH500_PF0.md`). compute06 and compute07 had never run our MPI library.
+- Every job below uses all 8 nodes, so a **node launch check of compute04–07** comes first:
+  - ~3 min, 4 nodes;
+  - a 64-rank start-up/finalize test with our library;
+  - a 2-rank data check between compute00 and each of compute06/07.
+- This check also needs approval. If it fails, the 8-node plans cannot run until the cause is found.
+
 ## Common rules for every job below
 - **Placement:** whole nodes only (`place=scatter:excl`). 16 ranks per node, the same density as all our 64-rank results.
 - **No overlap with our own jobs:** each job runs alone, one at a time.

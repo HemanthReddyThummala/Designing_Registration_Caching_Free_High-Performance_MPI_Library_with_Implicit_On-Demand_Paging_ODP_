@@ -1,0 +1,35 @@
+#!/bin/bash
+#==============================================================================
+# 23b_graph500_optpf0_n0003.pbs - job 23 repeated on the nodes of job 35303
+#     (compute00-03), because job 35312 hung before MPI start-up on compute00/05/06/07
+#     (reports/JOB_35312_GRAPH500_PF0.md). PREPARED, NOT SUBMITTED.
+# Original description: Graph500 follow-up to job 21 (35303): one extra
+#     named variant, optimal_pf0_rnr1_mpl_mma (Optimal / ZSR without the
+#     per-message prefetch, plus RNR 0.01 ms, local mempolicy, malloc
+#     retention). Question: does removing the per-message prefetch close
+#     Optimal's gap on Graph500's 32 KB aggregated messages?
+#     Workload and settings identical to job 21: Graph500 3.0.0 reference BFS,
+#     SCALE 22 and 24, edgefactor 16, 64 ranks (4 whole nodes x 16),
+#     MV2_USE_SHMEM_COLL=0, 16 KB eager. 1 repetition (~8-10 min), approved by
+#     the student 2026-12-07. Paper-settings results of 35303 are untouched.
+# Submit from the repository root:  qsub cluster_scripts/23b_graph500_optpf0_n0003.pbs
+# Results: /home/student4/.pbs_route/output/odp_results/g500pf0_<JOBID>/ (D-022)
+#==============================================================================
+#PBS -N odp_g500pf0
+#PBS -q workq
+#PBS -l select=1:ncpus=20:mpiprocs=20:host=compute00+1:ncpus=20:mpiprocs=20:host=compute01+1:ncpus=20:mpiprocs=20:host=compute02+1:ncpus=20:mpiprocs=20:host=compute03
+#PBS -l place=scatter:excl
+#PBS -l walltime=00:25:00
+#PBS -j oe
+RESULTS_NAME=g500pf0
+KIND=graph500; EDGEFACTOR=16
+EXTRA_ENV="MV2_USE_SHMEM_COLL=0"
+NP=64; PPN=16; REPS=1
+NPB_TIMEOUT=900
+BMS="22 24"
+VARIANTS="optimal_pf0_rnr1_mpl_mma"
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    [ -f "$cand/cluster_scripts/lib_npb_run.sh" ] && { . "$cand/cluster_scripts/lib_npb_run.sh"; exit 0; }
+done
+echo "ERROR: lib_npb_run.sh not found"; exit 1

@@ -261,6 +261,19 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
 - **AWP-ODC-OS:** (1) every rank opens `input/media.<rank>` even with `MEDIASTART=0` (homogeneous medium, values hard-coded) and crashes without it (job 35265; 4.6 GB of core dumps, removed by job 98) → sparse placeholder files, core dumps off (`MV2_DEBUG_CORESIZE=0`); (2) thread 0 is a manager and `OMP_NUM_THREADS − 1` threads compute, so with 1 thread nothing is computed (job 35268: 3.5 µs/step, all-zero record) → 2 threads per rank, 32 ranks (8 × 4) on 4 nodes, `MV2_ENABLE_AFFINITY=0`.
 - **Correctness criteria:** Graph500 built-in BFS validation; AWP: rank 0's per-step velocity record must be non-zero and byte-identical to the Pin-down run.
 
+## D-037 (2026-12-07): Optimal per-message overhead — lean implementation switch, timing, job 35312 not repeated blindly
+- **Lean switch.** `MV2_ODP_ZSR_LEAN=1` (token `zl`) polls the second CQ only while zero-copy work requests are outstanding, and uses free lists instead of `malloc`/`free` per message.
+  - Same protocol, verbs and order, so it counts as a faithful implementation change.
+  - Default **off** until measured. All earlier results used the default.
+  - If it is adopted later, it is reported as "lean implementation" next to the unchanged paper-settings results.
+- **Timing switch.** `MV2_ODP_ZSR_TIMING=1` (token `zt`) adds a `MV2_ODP_ZSR_STATS` line with the per-message cost breakdown. Measurement only.
+- **Build.** Both were built on 2026-12-07 (EXIT=0); the default path is unchanged.
+- **Job 35312** (Graph500 `optimal_pf0_rnr1_mpl_mma`, approved): both runs hung before any rank finished `MPI_Init`, on compute00/05/06/07. compute06/07 were never used by us before.
+  - No result is reported.
+  - The job is not resubmitted without approval; repeating it on compute00–03 is prepared as `23b`.
+  - A node launch check comes before any 8-node job.
+- **Other users.** Another project shares the student4 account and submits through the same wrapper. Its jobs (`BT2024001`) are not ours: we never touch them. Our job logs record node sharing.
+
 ## Known differences from the paper (so far)
 | Aspect | Paper | Ours | Effect |
 |---|---|---|---|

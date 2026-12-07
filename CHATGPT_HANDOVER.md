@@ -91,7 +91,8 @@ D-005 standalone strategy · D-006 arena substitute · D-007 parameters (eager 1
 **Application measurements (Fig. 12/13)** with the improved paper-faithful library plus named variants. NPB class B running (35302); Graph500/AWP measurements awaiting approval. Then final report and slides.
 
 ## 11. Exact next steps
-1. Job 22 and 128-process runs: only after explicit approval.
+1. Only after explicit approval: 23b (no-prefetch Graph500 on compute00–03), node launch check, job 28 (Optimal overhead / `zl`), jobs 24–27 (128 ranks), AWP (job 22 or SCEC AWP-ODC-SGT). Plans: `reports/EXECUTION_PLANS_128_256.md`, `reports/OPTIMAL_OVERHEAD_INVESTIGATION.md`, `reports/JOB22_AWP_BRIEF.md`.
+- Another project (`BT2024001`) uses the same student4 wrapper; its jobs are not ours, never touch them.
 2. Finish `reports/FINAL_TECHNICAL_REPORT.md` (draft exists; Sec. 7.5/7.6/10 pending), 10th-standard slides.
 
 ## 12. PBS jobs and logs
@@ -120,6 +121,7 @@ D-005 standalone strategy · D-006 arena substitute · D-007 parameters (eager 1
 | 35265/35268/35270/35272/35273 | 16/20 | AWP smoke attempts and diagnosis (media files, 1 thread, 8x4/2x1 crash) → D-036 |
 | **35271** | 18 | NPB class A vbuf prefetch vs `nvp`, 72/72 verified; `npbvbufA_35271` |
 | **35274** | 16 | AWP smoke 6x6 240³, 4/4 correct; `awpsmoke_35274` |
+| 35312 | 23 | Graph500 `optimal_pf0_rnr1_mpl_mma`: both runs hung before MPI start-up on compute00/05/06/07 (06/07 new); no result; `reports/JOB_35312_GRAPH500_PF0.md` |
 | **35303** | 21 | Graph500 SCALE 22/24, 64 ranks; walltime ended it in rep 3; 31/31 completed runs validated; `reports/JOB_35303_GRAPH500.md`; `g500_35303` |
 | **35302** | 19 | NPB class B 64 ranks, 126/126 verified, analysed: `reports/JOB_35302_NPB_CLASS_B.md`; log `…/output/student4_20261206_162013_150362778.out`; `npbB_35302` |
 

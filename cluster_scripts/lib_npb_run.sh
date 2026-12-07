@@ -78,6 +78,8 @@ variant_env() {   # variant_env <name> -> sets ENV, returns 1 if unknown
             mpl)       ENV="$ENV MV2_ODP_MEMPOLICY=local" ;;
             fin)       ENV="$ENV MV2_ODP_ZSR_FIN=1" ;;
             nvp)       ENV="$ENV MV2_ODP_PREFETCH=0" ;;
+            zl)        ENV="$ENV MV2_ODP_ZSR_LEAN=1" ;;
+            zt)        ENV="$ENV MV2_ODP_ZSR_TIMING=1" ;;
             mma)       ENV="$ENV MALLOC_MMAP_MAX_=0 MALLOC_TRIM_THRESHOLD_=-1" ;;
         esac
     done

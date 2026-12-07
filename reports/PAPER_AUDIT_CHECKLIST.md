@@ -53,7 +53,7 @@ Evidence: job reports in `reports/`, decisions in `DECISIONS.md`.
 | 1 | Optimal large-message gap (1.36–2.04× in job 35252) | **Explained** (job 35262): blocking prefetch +9–20 µs/msg, FIN message (fixed, D-034), RNR 0.64 ms waits, OS invalidations. With variants 1.00–1.04× from 256 KB. Residual 1.12–1.20× at 16–64 KB (+2–3 µs). |
 | 2 | 1 MB bump | **Explained**: invalidations (148–341 per run) + RNR; 0 invalidations and 1.01× with `mpl+mma+rnr1`. |
 | 3 | 64-buffer degradation | **Explained / fixed by variants**: 64 KB 112 µs → 27 µs (Pin-down 24 µs). |
-| 4 | Prefetch overhead | **Measured**: platform difference (blocking verb); async variant pf3. |
+| 4 | Prefetch overhead | **Measured**: platform difference (blocking verb); async variant pf3. Graph500 (35303): 32 KB aggregated messages, so Optimal pays the per-message cost ~666 k times per process. Follow-up without prefetch (35312) hung before MPI start-up on new nodes: no data. Faithful lean implementation (`zl`, D-037) implemented, not yet measured (`reports/OPTIMAL_OVERHEAD_INVESTIGATION.md`). |
 | 5 | Basic large messages | 1.08× at 256 KB (paper 1.20×), 1.49× at 1 MB, tuned 1.03× (job 35259). Remaining: copy cost (expected by the paper). |
 | 6 | Applications | NPB A and B verified (152 + 126 runs). Class-B gap explained (invalidations); variants close it, except Optimal on CG. Graph500 measured (35303, MM for Optimal, explained). AWP job 22 awaits approval; it is a substitute code. 128-process feasibility: `reports/SCALE_128_FEASIBILITY.md`. Fig. 12b (256 processes) **BL**: cluster has 160 cores. |
 | 7 | Fig. 13 application pinned memory | **Done** (job 35302): implicit 0 MB vs Pin-down up to 4.6 GB. Explicit-ODP pins its buffer pools (MM, explained). |
