@@ -1,0 +1,26 @@
+#!/bin/bash
+#==============================================================================
+# 26_g500_s26_calib.pbs - Graph500 SCALE 26 (paper workload), edge factor 16,
+#     128 ranks (8 whole nodes x 16), Pin-down only, 1 run with full
+#     validation: correctness at this size + run time for planning job 27.
+#     MV2_USE_SHMEM_COLL=0 (D-036). ~10-20 min. PREPARED, NOT SUBMITTED.
+# Results: /home/student4/.pbs_route/output/odp_results/g500s26cal_<JOBID>/ (D-022)
+#==============================================================================
+#PBS -N odp_g500s26cal
+#PBS -q workq
+#PBS -l select=8:ncpus=20:mpiprocs=20
+#PBS -l place=scatter:excl
+#PBS -l walltime=00:45:00
+#PBS -j oe
+RESULTS_NAME=g500s26cal
+KIND=graph500; EDGEFACTOR=16
+EXTRA_ENV="MV2_USE_SHMEM_COLL=0"
+NP=128; PPN=16; REPS=1
+NPB_TIMEOUT=2400
+BMS="26"
+VARIANTS="pin"
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    [ -f "$cand/cluster_scripts/lib_npb_run.sh" ] && { . "$cand/cluster_scripts/lib_npb_run.sh"; exit 0; }
+done
+echo "ERROR: lib_npb_run.sh not found"; exit 1

@@ -82,7 +82,44 @@ _Prepared 2026-12-06. Job 22 (`cluster_scripts/22_awp_measure.pbs`) is **not sub
 
 - **Runs alone:** not together with job 21 or any other job of ours.
 
+## 5b. Is the actual benchmark, or a verifiable equivalent, available? (investigated 2026-12-07)
+The paper names "AWP-ODC" without version, citation or link. What the paper's description implies:
+- a CPU code;
+- 3-D process grids (8 × 4 × 4 and 8 × 8 × 4);
+- 512³;
+- "mainly non-blocking MPI primitives";
+- 2017, from the same institution that collaborated with SDSC on AWP-ODC.
+
+Public candidates found (web search, repository pages read 2026-12-07; nothing downloaded):
+
+| Candidate | What it is | Matches the paper's description? | Verifiability |
+|---|---|---|---|
+| **AWP-ODC-OS** `develop` (our current substitute) | HPGeoC/UCSD, C++ CPU port, BSD-2 | CPU yes; **2-D decomposition only**; non-blocking halo exchange | official repository, pinned commit + SHA-256 |
+| **AWP-ODC-SGT** in `SCECcode/cybershake-core` | Fortran CPU MPI AWP-ODC (`pmcl3d.f`) used by SCEC CyberShake; BSD-3-Clause | CPU yes; **3-D decomposition** (`NPX`, `NPY`, `NPZ` in `IN3D`); has a forward wave-propagation mode (`0 wave propagation mode`). The sample input is set up for strain-Green-tensor output, and the build files target Cray (`ftn`). | official SCEC organisation repository; no AWP-ODC version stated |
+| **hzfmer/awp_odc_cpu** | personal GitHub copy, "CPU Version of the AWP-ODC 4th order staggered-grid finite difference anelastic wave propagation code"; header credits Olsen, Cui et al. 2004–2009, "ASYNCHRONOUS COMMUNICATION CODE" (2009); MIT licence shown | CPU yes; **3-D decomposition** (`npx,npy,npz`, `MPI_CART_CREATE` with 3 dims); homogeneous-medium option (`mediarestart = 0`). Non-blocking calls not yet confirmed (they are in files not read). | personal copy, 2 commits; provenance not documented |
+| HPGeoC distribution page (`hpgeoc.sdsc.edu/AWPODC/`) | official AWP-ODC distribution (Fortran, per search summary) | unknown | page not readable (TLS certificate error); may require contacting the authors |
+
+**Conclusion.**
+- **The paper's exact AWP-ODC build is not identifiable.** No version is given, and the official distribution page could not be read.
+- **The SCEC AWP-ODC-SGT code is the closest verifiable public equivalent:**
+  - official repository and licence;
+  - the original Fortran CPU code family;
+  - 3-D decomposition, so the paper's 8 × 4 × 4 grid at 512³ could be run;
+  - a forward-simulation mode.
+  - It is still not proven identical to the paper's build.
+- **Using it would need:**
+  - a download (approval);
+  - a port of its Cray-specific build to gfortran 4.8 and our MPI;
+  - an `IN3D` file for forward mode with a homogeneous medium and a point source (we would have to create the input files ourselves);
+  - a correctness check (identical receiver output across schemes, as now);
+  - a smoke job.
+- **Rule kept:** whatever is used, the result is labelled with the exact code and version. "AWP-ODC" without qualification is never claimed.
+
 ## 6. Options for the student
 1. **Approve Job 22 as is.** It gives a qualitative AWP-style data point, clearly labelled as a substitute.
 2. **Approve a larger, closer variant instead.** 512³ (the paper's size) with 64 ranks × 2 threads (8 × 8) on all 8 nodes. That is about 1.5–2× the run time per step, so roughly 60–80 min. It needs the whole cluster.
 3. **Decline.** The AWP entry of Fig. 12 stays "not reproduced (code not available)", and the smoke result is reported only as a functional check.
+4. **(Added 2026-12-07) Evaluate SCEC AWP-ODC-SGT (Fortran CPU, 3-D decomposition) as the closer equivalent.**
+   - Download the pinned repository commit (approval), build with gfortran, and run a 2-node smoke test in forward mode.
+   - If it is correct, plan a 128-process 8 × 4 × 4 run at 512³ on the whole cluster: 8 nodes × 16 ranks, about 1 GB per rank (estimate).
+   - Each step needs separate approval.

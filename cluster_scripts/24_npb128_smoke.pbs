@@ -1,0 +1,25 @@
+#!/bin/bash
+#==============================================================================
+# 24_npb128_smoke.pbs - NPB correctness gate at the paper's scale: 128 ranks
+#     (8 whole nodes x 16 = whole cluster), class A, CG EP FT IS LU MG, the four
+#     paper schemes, 1 repetition. First 8-node run: also exercises every
+#     node's HCA in every mode. ~8-12 min. PREPARED, NOT SUBMITTED - needs the
+#     student's approval (reports/EXECUTION_PLANS_128_256.md, plan 3).
+# Results: /home/student4/.pbs_route/output/odp_results/npb128smoke_<JOBID>/ (D-022)
+#==============================================================================
+#PBS -N odp_npb128smoke
+#PBS -q workq
+#PBS -l select=8:ncpus=20:mpiprocs=20
+#PBS -l place=scatter:excl
+#PBS -l walltime=00:30:00
+#PBS -j oe
+RESULTS_NAME=npb128smoke
+NP=128; PPN=16; CLASS=A; REPS=1
+NPB_TIMEOUT=600
+BMS="cg ep ft is lu mg"
+VARIANTS="pin explicit basic optimal"
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    [ -f "$cand/cluster_scripts/lib_npb_run.sh" ] && { . "$cand/cluster_scripts/lib_npb_run.sh"; exit 0; }
+done
+echo "ERROR: lib_npb_run.sh not found"; exit 1
