@@ -1,0 +1,121 @@
+#!/bin/bash
+#==============================================================================
+# 29_startup_check_n0407.pbs - start-up check of compute04-07 (approved by the
+#     student 2026-12-07). Job 35312 hung before any rank finished MPI_Init on
+#     compute00/05/06/07; compute06/07 had never run our MPI library. Steps:
+#       A  node facts on every node via pbsdsh (read-only): hostname, kernel,
+#          OFED, HCA port state, firmware, ODP caps, NUMA balancing setting
+#       B  osu_hello, 4 ranks (1 per node)
+#       C  osu_init, 64 ranks (16 per node), Pin-down settings
+#       D  osu_init, 64 ranks, the exact environment that hung in job 35312
+#          (optimal_pf0_rnr1_mpl_mma + common settings + MV2_USE_SHMEM_COLL=0)
+#       E  mpi_odp_check (data check 1 B - 4 MB), 2 ranks, Optimal paper
+#          settings, node pairs 04-06, 05-07, 06-07
+#     Every step has a timeout; a run still alive after 60 s gets the stacks
+#     of its ranks on all 4 nodes (pstack via pbsdsh, read-only). ~3-5 min.
+# Submit from the repository root:  qsub cluster_scripts/29_startup_check_n0407.pbs
+# Results: /home/student4/.pbs_route/output/odp_results/startup0407_<JOBID>/ (D-022)
+#==============================================================================
+#PBS -N odp_startup0407
+#PBS -q workq
+#PBS -l select=1:ncpus=20:mpiprocs=20:host=compute04+1:ncpus=20:mpiprocs=20:host=compute05+1:ncpus=20:mpiprocs=20:host=compute06+1:ncpus=20:mpiprocs=20:host=compute07
+#PBS -l place=scatter:excl
+#PBS -l walltime=00:20:00
+#PBS -j oe
+
+set -u
+ulimit -c 0 2>/dev/null
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+MPI=/home/student4/BT2024105/mpi_work/install
+REPO_ROOT=""
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    if [ -n "$cand" ] && [ -f "$cand/cluster_scripts/lib_pair.sh" ] && [ -d "$cand/mpi" ]; then
+        REPO_ROOT=$(cd "$cand" && pwd -P); break
+    fi
+done
+[ -n "$REPO_ROOT" ] || { echo "ERROR: repository not found"; exit 1; }
+cd "$REPO_ROOT" || exit 1
+echo "===== job start $(date) on $(hostname); id=$(id -un); repo=$REPO_ROOT"
+. "$REPO_ROOT/cluster_scripts/lib_pair.sh" || exit 1
+results_init startup0407 || exit 1
+start_job_log
+NODES=$(sort -u "$PBS_NODEFILE" | tr '\n' ' ')
+echo "nodes: $NODES"
+node_sharing_check
+export PATH="$MPI/bin:$PATH"
+export LD_LIBRARY_PATH="$MPI/lib:${LD_LIBRARY_PATH:-}"
+mpiexec -info 2>&1 | grep -i -E "Version|Launchers available" | tee "$OUT/hydra_info.txt"
+STARTUP="$MPI/libexec/osu-micro-benchmarks/mpi/startup"
+mkdir -p "$OUT/bin"
+mpicc -O2 -std=gnu99 -o "$OUT/bin/mpi_odp_check" mpi/tests/mpi_odp_check.c || { echo "STOPPING: compile failed"; exit 1; }
+
+# PBS_NODEFILE has 20 entries per node (mpiprocs=20): node k has index 20*k
+NIDX="0 20 40 60"
+echo "===== A: node facts (pbsdsh, read-only)"
+for i in $NIDX; do
+    # shellcheck disable=SC2016
+    timeout 60 pbsdsh -n "$i" -s -- /bin/sh -c '
+        echo "--- $(hostname) kernel=$(uname -r) ofed=$(ofed_info -s 2>/dev/null)"
+        ibv_devinfo -d mlx5_0 2>&1 | grep -E "fw_ver|state|active_mtu|link_layer" | tr -s " \t" " "
+        ibv_devinfo -v -d mlx5_0 2>&1 | grep -i -E "ODP|general_odp_caps" | head -4 | tr -s " \t" " "
+        echo "numa_balancing=$(cat /proc/sys/kernel/numa_balancing 2>/dev/null) thp=$(cat /sys/kernel/mm/transparent_hugepage/enabled 2>/dev/null)"
+        echo "ulimit_l=$(ulimit -l) load=$(cut -d" " -f1-3 /proc/loadavg) mem_free_kb=$(grep MemAvailable /proc/meminfo | tr -s " " | cut -d" " -f2)"
+    ' 2>&1
+    echo "   pbsdsh index $i exit=$?"
+done | tee "$OUT/A_node_facts.txt"
+
+stacks() {   # stacks <pattern> <file>: pstack of matching processes on every node
+    for i in $NIDX; do
+        timeout 60 pbsdsh -n "$i" -s -- /bin/sh -c "echo \"=== node \$(hostname)\"; for p in \$(pgrep -u \$(id -u) -f '$1' | head -3); do echo \"--- pid \$p\"; timeout 20 pstack \$p 2>&1 | head -30; done" 2>&1
+    done > "$2"
+}
+
+COMMON="-genv MV2_DEBUG_CORESIZE 0 -genv MV2_USE_RDMA_FAST_PATH 0 -genv MV2_USE_SRQ 0 -genv MV2_ODP_STATS 1 -genv MV2_SHOW_ENV_INFO 0 -genv MV2_SUPPRESS_JOB_STARTUP_PERFORMANCE_WARNING 1 -genv MV2_USE_RDMA_CM 0 -genv MV2_USE_ZCOPY_BCAST 0 -genv MV2_USE_ZCOPY_REDUCE 0 -genv MV2_IBA_EAGER_THRESHOLD 16384 -genv MV2_VBUF_TOTAL_SIZE 16384 -genv MV2_USE_SHMEM_COLL 0"
+PIN="-genv MV2_ODP_MODE pin -genv MV2_RNDV_PROTOCOL RPUT"
+OPT="-genv MV2_ODP_MODE implicit -genv MV2_RNDV_PROTOCOL RPUT -genv MV2_ODP_ZSR 1"
+OPT35312="$OPT -genv MV2_ODP_ZSR_PREFETCH 0 -genv MV2_DEFAULT_MIN_RNR_TIMER 1 -genv MV2_ODP_MEMPOLICY local -genv MALLOC_MMAP_MAX_ 0 -genv MALLOC_TRIM_THRESHOLD_ -1"
+
+FAILS=0
+step() {   # step <tag> <pattern-for-stacks> <mpiexec args...>
+    _t=$1; _pat=$2; shift 2
+    echo "[$(date +%T)] $_t"
+    # shellcheck disable=SC2086
+    timeout 180 mpiexec -launcher pbs "$@" > "$OUT/$_t.txt" 2>&1 &
+    _pid=$!
+    _w=0
+    while kill -0 "$_pid" 2>/dev/null && [ "$_w" -lt 60 ]; do sleep 2; _w=$((_w + 2)); done
+    if kill -0 "$_pid" 2>/dev/null; then
+        echo "   still running after 60 s -> stacks on all nodes"
+        stacks "$_pat" "$OUT/${_t}_stacks.txt"
+        grep -c "^--- pid" "$OUT/${_t}_stacks.txt" | sed 's/^/   processes found: /'
+        head -40 "$OUT/${_t}_stacks.txt" | sed 's/^/   /'
+    fi
+    wait "$_pid"; _rc=$?
+    echo "   exit=$_rc after ~${_w}s"
+    [ "$_rc" = 0 ] || FAILS=$((FAILS + 1))
+    grep -v "^MV2_ODP_STATS\|implicit key on HCA" "$OUT/$_t.txt" | head -8 | sed 's/^/   | /'
+    echo "   start-up lines (implicit key): $(grep -c 'implicit key on HCA' "$OUT/$_t.txt"), MV2_ODP_STATS lines: $(grep -c '^MV2_ODP_STATS' "$OUT/$_t.txt")"
+}
+
+echo "===== B: osu_hello, 4 ranks (1 per node)"
+step B_hello_4 osu_hello -n 4 -ppn 1 $COMMON $PIN "$STARTUP/osu_hello"
+echo "===== C: osu_init, 64 ranks, Pin-down"
+step C_init64_pin osu_init -n 64 -ppn 16 $COMMON $PIN "$STARTUP/osu_init"
+echo "===== D: osu_init, 64 ranks, environment of job 35312"
+step D_init64_opt_pf0_rnr1_mpl_mma osu_init -n 64 -ppn 16 $COMMON $OPT35312 "$STARTUP/osu_init"
+
+echo "===== E: data check, 2 ranks, Optimal paper settings, node pairs"
+# host names exactly as in PBS_NODEFILE (e.g. compute04.local), sorted: 04 05 06 07
+set -- $NODES
+H04=$1; H05=$2; H06=$3; H07=$4
+for pair in "$H04 $H06" "$H05 $H07" "$H06 $H07"; do
+    set -- $pair
+    _a=$(echo "$1" | cut -d. -f1); _b=$(echo "$2" | cut -d. -f1)
+    printf '%s\n%s\n' "$1" "$2" > "$OUT/hosts_${_a}_${_b}.txt"
+    step "E_check_${_a}_${_b}" mpi_odp_check -f "$OUT/hosts_${_a}_${_b}.txt" -n 2 -ppn 1 $COMMON $OPT "$OUT/bin/mpi_odp_check"
+    grep -h "MPI_ODP_CHECK" "$OUT/E_check_${_a}_${_b}.txt" | sed 's/^/   /'
+done
+
+echo "===== SUMMARY: failed steps = $FAILS"
+echo "===== DONE $(date) ====="
+echo "Results folder: $OUT"
