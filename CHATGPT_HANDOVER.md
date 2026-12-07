@@ -121,6 +121,7 @@ D-005 standalone strategy · D-006 arena substitute · D-007 parameters (eager 1
 | 35265/35268/35270/35272/35273 | 16/20 | AWP smoke attempts and diagnosis (media files, 1 thread, 8x4/2x1 crash) → D-036 |
 | **35271** | 18 | NPB class A vbuf prefetch vs `nvp`, 72/72 verified; `npbvbufA_35271` |
 | **35274** | 16 | AWP smoke 6x6 240³, 4/4 correct; `awpsmoke_35274` |
+| **35313** | 29 | start-up check compute04–07: **compute07 cannot start PBS tasks** (error 15010); 04 ↔ 06 PASS; `reports/JOB_35313_STARTUP_CHECK.md`; D-038 |
 | 35312 | 23 | Graph500 `optimal_pf0_rnr1_mpl_mma`: both runs hung before MPI start-up on compute00/05/06/07 (06/07 new); no result; `reports/JOB_35312_GRAPH500_PF0.md` |
 | **35303** | 21 | Graph500 SCALE 22/24, 64 ranks; walltime ended it in rep 3; 31/31 completed runs validated; `reports/JOB_35303_GRAPH500.md`; `g500_35303` |
 | **35302** | 19 | NPB class B 64 ranks, 126/126 verified, analysed: `reports/JOB_35302_NPB_CLASS_B.md`; log `…/output/student4_20261206_162013_150362778.out`; `npbB_35302` |

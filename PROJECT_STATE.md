@@ -105,8 +105,8 @@ Legend: ✅ VERIFIED (raw output read by the assistant from the cluster) · 🟢
 
 ## Pending work
 1. Awaiting the student's decisions (nothing submitted):
-   - job 23b: repeat of the no-prefetch Graph500 run on compute00–03, after 35312 hung on new nodes;
-   - node launch check of compute04–07;
+   - job 23b: repeat of the no-prefetch Graph500 run on compute00–03 (approved; held after job 35313 revealed the compute07 problem, to report first);
+   - job 29 / 35313 done: **compute07 cannot start PBS tasks** (D-038), compute04/06 fine;
    - job 28: Optimal overhead and lean measurement;
    - jobs 24–27: 128-rank NPB and Graph500 SCALE 26 (`reports/EXECUTION_PLANS_128_256.md`);
    - AWP: job 22 (substitute) or evaluating SCEC AWP-ODC-SGT (`reports/JOB22_AWP_BRIEF.md`).
@@ -114,7 +114,8 @@ Legend: ✅ VERIFIED (raw output read by the assistant from the cluster) · 🟢
 3. Finish `reports/FINAL_TECHNICAL_REPORT.md` (Sec. 7.5, 7.6, 10), slides (10th-standard level).
 
 ## Current blockers
-- None technical. PBS: only compute00/05/07 report 40 cpus, so jobs use `select=N:ncpus=20 + place=scatter:excl` (D-034).
+- **compute07: PBS task spawn fails (error 15010, job 35313)**: excluded from our jobs (D-038); 8-node runs blocked.
+- PBS: only compute00/05/07 report 40 cpus, so jobs use `select=N:ncpus=20 + place=scatter:excl` (D-034).
 - Fig. 12b (256 processes): blocked, cluster has 160 cores.
 
 ## Exact next action

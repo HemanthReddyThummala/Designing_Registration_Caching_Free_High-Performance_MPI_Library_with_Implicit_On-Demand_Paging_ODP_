@@ -302,3 +302,10 @@ Newest entries at the bottom. Never delete old entries.
 - **Optimal overhead:** code analysis + `MV2_ODP_ZSR_LEAN` (zl) and `MV2_ODP_ZSR_TIMING` (zt), default off, built OK (D-037). Measurement job 28 prepared, not submitted. `reports/OPTIMAL_OVERHEAD_INVESTIGATION.md`.
 - **Plans (not submitted):** `reports/EXECUTION_PLANS_128_256.md` covers jobs 24/25 (NPB 128) and 26/27 (Graph500 SCALE 26 at 128). 256 processes are not feasible (160 cores). A node launch check is a prerequisite.
 - **AWP availability:** SCEC `cybershake-core` AWP-ODC-SGT (Fortran CPU, 3-D decomposition, BSD-3) is the closest verifiable public equivalent. It is not proven to be the paper's build (`reports/JOB22_AWP_BRIEF.md` §5b).
+- **Job 35313 (job 29, start-up check of compute04–07, approved):**
+  - compute07 refuses PBS task spawns (`error 15010 on spawn`, 6/6).
+  - Every run including compute07 hung before start-up; compute04 ↔ compute06 passed the full Optimal data check.
+  - This also explains job 35312.
+  - `pbsdsh` did not return remote output, so the node facts and stacks were not captured.
+  - D-038: compute07 excluded. 8-node plans blocked.
+  - Stopped here as instructed, to report before jobs 23b and 28. Report `reports/JOB_35313_STARTUP_CHECK.md`.

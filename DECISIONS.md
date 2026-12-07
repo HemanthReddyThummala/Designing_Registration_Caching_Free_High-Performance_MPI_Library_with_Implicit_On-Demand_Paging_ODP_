@@ -287,3 +287,11 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
 
 ## Known limitations
 - Absolute performance numbers will never be directly comparable to the paper (different HCA generation and ~3× slower link — corrected from "10×" on 2026-12-01). Only trends (Pin-down vs ODP, Basic vs Optimal) can be compared.
+
+## D-038 (2026-12-07): compute07 excluded from our jobs
+- **Evidence (job 35313):** PBS task spawn fails on compute07 (`error 15010 on spawn`), so every `mpiexec -launcher pbs` run including it hangs before start-up. This also explains job 35312.
+- **Rule:**
+  - our jobs are host-pinned to nodes that passed a start-up check;
+  - compute07 is not used until a new start-up check passes;
+  - we do not try to repair it (system/admin matter, outside our permissions).
+- **Consequence:** whole-cluster (8-node) plans are blocked. A 7-node 128-rank alternative (18–19 ranks per node) needs the student's decision.

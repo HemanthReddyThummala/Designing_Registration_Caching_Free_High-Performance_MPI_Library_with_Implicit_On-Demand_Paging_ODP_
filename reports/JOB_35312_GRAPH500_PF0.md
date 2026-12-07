@@ -24,7 +24,12 @@ _Script `cluster_scripts/23_graph500_optpf0.pbs` (commit `31a8e9c`), approved by
   - PBS showed nothing abnormal for these nodes (`pbsnodes`: free, 125 GB, no comment).
 - **Context:** another project sharing the account had a job ending on compute01–04 when ours started; its queued jobs are host-pinned to other nodes. It does not use our MPI installation.
 
-## Verdict
+## Update 2026-12-07: cause found (job 35313)
+- The start-up check of compute04–07 showed that **PBS cannot start tasks on compute07** (`error 15010 on spawn`, 6 of 6 attempts).
+- Every MPI run that includes compute07 hangs before any rank starts. A run without it (compute04 ↔ compute06) passed.
+- Job 35312 ran on compute00/05/06/**07**, so its hang is explained by compute07, not by the variant (`JOB_35313_STARTUP_CHECK.md`).
+
+## Verdict (written before job 35313)
 - **Status: inconclusive (infrastructure).** The run failed before the experiment started, so it says nothing about the prefetch question.
 - **Most likely cause:** process launch or MPI start-up across compute06/07. It is **not proven**, because we cannot log into compute nodes, and the job captured no stack traces.
 - **Consequence for the 128-process plans:** every 8-node job needs compute06/07. A short launch check of compute04–07 should come before any of them (`EXECUTION_PLANS_128_256.md`).
