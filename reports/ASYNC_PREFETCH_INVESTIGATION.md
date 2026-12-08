@@ -47,7 +47,7 @@ Three candidate causes were named: our implementation, the driver/API, or the ha
   - best-effort (it may be dropped).
 - **Proposed variant `pf4` (new, not the default, not replacing `pf1`):**
   - like `pf3` (the paper's points; the MPI thread only enqueues), but the helper thread is **bound to a CPU that no MPI rank uses**;
-  - the CPU comes from a list (`MV2_ODP_PF_CPUS`, for example the idle physical cores 16–19, or the hyper-thread siblings 20–39 of the node), chosen per socket of the rank;
+  - where the helper runs is defined in Sec. 8 (revised placement design: one helper per rank, two explicit modes, capacity check);
   - the queue stays bounded; when it is full the request is dropped and counted (a hint, as in the paper).
 - **Why it works under both explanations:**
   - Under H1, the blocking system call now blocks the helper on a spare CPU, not the rank.
@@ -55,7 +55,7 @@ Three candidate causes were named: our implementation, the driver/API, or the ha
 - **Labelling:**
   - "Optimal, paper prefetch points, asynchronous via a helper thread on a spare CPU (our realisation of the paper's asynchronous call)."
   - It uses CPU capacity the paper's processes may not have had. That is reported, and it is **not** the paper-settings result. `pf1` stays the reproduction baseline.
-- **Limit at 128 ranks on 7 nodes:** only 1–2 idle physical cores per node remain, so `pf4` would have to use hyper-thread siblings. Busy-polling ranks plus kernel work on sibling threads is a further confound, recorded if used.
+- **Limit at 128 ranks on 7 nodes:** only 1–2 idle physical cores per node remain. Sec. 8 shows this is far too little, and `pf4` is not proposed there.
 
 ## 6. Proposed steps (each needs approval; nothing submitted)
 1. **Read-only diagnostic job (≈ 5 min, compute00/01, 2 nodes):**
@@ -79,3 +79,72 @@ Three candidate causes were named: our implementation, the driver/API, or the ha
 ## 7. What this changes in the existing reports
 - "`ibv_exp_prefetch_mr` blocks on our driver" is refined to: "**the call returns only after the mapping work, as observed.** The 4.5 driver queues it asynchronously. On our 4.3 compute nodes it is either done in the call (H1) or on the caller's CPU (H2); this is not yet determined."
 - No measured number changes. Paper-settings Optimal (`pf1`) stays the reproduction result.
+
+## 8. `pf4` placement design (revised 2026-12-08, after the student's review; NOT implemented)
+_Status: design only. No code written, no job. Implementation waits for approval of this section._
+
+### 8.1 One helper thread per MPI rank, not one per node
+- `ibv_exp_prefetch_mr()` takes a memory-registration handle. That handle exists only in the verbs context (the open device file) of the process that registered it, and the kernel resolves the pages in **that process's** address space.
+- A thread in a different process can therefore not prefetch a rank's buffer. A per-node helper would need a cross-process prefetch path, which MLNX_OFED 4.x does not offer for MRs, and a kernel or driver change is not allowed.
+- So `pf4` keeps `pf3`'s structure: **one helper thread inside each MPI process**, created at the first prefetch.
+  - It sleeps on a condition variable when the queue is empty.
+  - It costs CPU only while there are prefetches to do.
+
+### 8.2 How much CPU the helpers need (estimate from measured data)
+- In jobs 35303/35323 (64 ranks, 16 per node), the per-message prefetch cost each rank:
+  - SCALE 22: 0.792 − 0.505 = 0.287 s per BFS, against a BFS time of 0.505 s without prefetch;
+  - SCALE 24: 1.680 − 1.134 = 0.546 s, against 1.134 s.
+- So a helper that does this work for its rank would be busy about **0.5–0.6 of a core** during BFS.
+- Job 35324 supports reading this difference as prefetch work: more than 99 % of the per-message post time was the prefetch call.
+- In the `pf3` runs of job 35303 the queue never overflowed: 0 dropped, all 20.9 M (SCALE 22) and 83.7 M (SCALE 24) prefetches done.
+- **This is an estimate.** Under H2 part of the work is done by a kernel worker rather than the calling thread, but it is CPU work on the same CPU either way.
+
+| layout | ranks per node | unused physical cores | helper demand per node (≈ 0.5–0.6 × ranks) | unused physical cores enough? |
+|---|---|---|---|---|
+| micro-benchmarks (compute00/01) | 1 | 19 | ≈ 0.6 | **yes** |
+| Graph500 / NPB at 64 ranks (4 × 16) | 16 | 4 | ≈ 8–9 | **no** (2× short) |
+| 128 ranks on 7 nodes | 18–19 | 1–2 | ≈ 9–11 | **no** (5–10× short) |
+
+Node: 2 sockets × 10 physical cores, each with 2 hardware threads (40 logical CPUs). The audit shows NUMA0 = CPUs 0–9 and 20–29, so the second thread of core *c* is expected to be CPU *c* + 20. The code will **read this from `/sys/devices/system/cpu/cpu<N>/topology/thread_siblings_list`**, not assume it.
+
+### 8.3 Two explicit placement modes (chosen per variant, never automatic)
+**Mode `spare`: unused physical cores, shared by the helpers of a socket**
+- The job script writes `MV2_ODP_PF_CPUS` = the unused physical cores per socket, one list per socket. It derives them from the **measured** core map, which the gate prints with `MV2_SHOW_CPU_BINDING=1`.
+  - The 16-per-node map comes from job 30's gate at no extra cost.
+  - Our multi-rank runs have never recorded this map, so it is not assumed.
+- Each helper's CPU mask = the unused physical cores **of its rank's socket**. That keeps it next to the rank's memory, and the kernel balances the helpers of that socket across those cores.
+- If the rank's socket has no unused core, the run **aborts**; no cross-socket fallback. At 19 ranks per node one socket is full, so this mode cannot run there by construction.
+- **Sound only where the capacity is enough:** the 1-rank-per-node micro-benchmarks. At 16 per node, four helpers per spare core would queue up. The result would show CPU starvation, not asynchronous prefetch. So it is not proposed for applications.
+
+**Mode `sibling`: the unused second hardware thread of the rank's own core**
+- Each helper is bound to the sibling hardware thread of the single CPU its rank is bound to. That is one helper per sibling, with no sharing between helpers.
+- There is enough capacity in every layout. The node has 40 logical CPUs and the ranks use 16–19 of them; each sibling would carry one helper's ≈ 0.5–0.6 of a thread.
+- **Confound:** the sibling shares the physical core's execution units and caches with the busy-polling rank. The rank may therefore slow down while its helper works. It is **not** an unused core, and is labelled "helper on the SMT sibling of the rank's core".
+- Under H2 the kernel worker runs on the helper's CPU (`schedule_work` queues on the current CPU), so it lands on the sibling too, not on the rank's own hardware thread.
+
+### 8.4 Checks built into `pf4` (fail-closed)
+- At helper start, the code reads the rank's own CPU mask (`sched_getaffinity`). It **aborts** (`MPI_Abort` with a message) if any of these hold:
+  - the rank is not bound to exactly one CPU;
+  - the target set is empty or contains the rank's own CPU;
+  - `pthread_setaffinity_np` fails;
+  - the read-back mask differs from the intended one.
+- There is **no fallback** to the blocking call or to `pf3` behaviour. (`pf3` falls back to the blocking call if `pthread_create` fails; `pf4` will not.)
+- **Logged per rank at start:** host, rank, rank CPU, helper mask (read back), mode.
+- **Logged at exit:** the helper's CPU time (`CLOCK_THREAD_CPUTIME_ID`), prefetches done, dropped, and the maximum queue depth.
+  - Helper CPU time divided by run time tests the 0.5–0.6 estimate.
+  - Queue depth shows whether the helpers keep up.
+- **Analysis check per run:**
+  - no helper CPU equals any rank CPU on the same node;
+  - `sibling`: each helper's CPU is the sibling of its own rank's CPU;
+  - `spare`: each helper's CPUs lie on its rank's socket and are not used by any rank.
+- **`pf3` gets the same start-up log line, read-only.** It still inherits the rank's affinity, as before; the line only records which CPU its helper actually had. Its behaviour does not change, and this tests the hypothesis of Sec. 4.
+
+### 8.5 What would be run (each step separately approved)
+1. 2a diagnostic (H1 vs H2), as planned.
+2. Implement `pf4` with both modes, default off, and compile.
+3. 2b micro-benchmarks on compute00/01 (1 rank per node), comparing `pf1`, `pf3`, `pf4 spare`, `pf4 sibling` and `pf0`. Here `spare` is sound, and `spare` vs `sibling` measures the cost of core sharing in isolation.
+4. Only if 2b shows a clear gain: Graph500 SCALE 22/24 at 64 ranks with `pf4 sibling`, in the same job as Pin-down and `pf0`.
+5. **Not proposed:**
+   - `pf4` at 128 ranks;
+   - `pf4 spare` with 16 or more ranks per node;
+   - reducing ranks per node to free physical cores, for example 8 ranks plus 8 helper cores per node. That would change the process layout against every other scheme and the paper. It is possible only as a separately labelled experiment, if asked.

@@ -329,3 +329,15 @@ Newest entries at the bottom. Never delete old entries.
 - **7-node 128-rank scripts 24b–27b prepared** (19/19/18 × 5 ranks, `mpiprocs` per host).
   - `lib_npb_run.sh`: optional `PPN=""` and a `PLACEMENT_EXPECT` start-up/placement gate. Existing scripts are unaffected (D-040).
 - **AWP:** the original is documented as unavailable; an optional time-boxed AWP-ODC-SGT attempt is proposed (`JOB22_AWP_BRIEF.md` §7).
+
+## 2026-12-08 (later) — plan revised after the student's review (assistant; nothing submitted)
+- **`pf4` placement design** (`ASYNC_PREFETCH_INVESTIGATION.md` Sec. 8, D-041; **not implemented**):
+  - one helper per rank, because the prefetch verb acts only on the caller's own registration;
+  - modes `spare` (unused physical cores of the rank's socket) and `sibling` (SMT sibling of the rank's core); fail-closed binding checks; helper CPU time and queue depth logged.
+  - Capacity estimate from jobs 35303/35323: ≈ 0.5–0.6 core per rank during BFS, about 8–9 cores per node needed at 16 ranks against 4 unused, and 9–11 at 18–19 ranks against 1–2.
+  - So `spare` is only for micro-benchmarks, `sibling` for applications (labelled confound), and no `pf4` at 128 ranks.
+  - The `pf3` runs of job 35303 dropped 0 prefetches (20.9 M and 83.7 M done).
+- **Job 30 acceptance and statistics:**
+  - new `analysis/g500_confirm_stats.py`: gate check, per-run acceptance (exit 0, validation SUCCESSFUL, 16 ranks on each of compute00–03, expected mode), three values, mean, sample SD, min–max, paired per-repetition ratios, unchanged min–max rule with below/above marked.
+  - Tested on scratch copies of the job 35303/35323 files, including a failed exit, a rank on compute07 and a failed gate. On 35303 it reproduces the reported Pin-down values (0.523 s, 0.515–0.537; 1.202 s, 1.192–1.220). The test copies are not results.
+- Confirmed in the plan: job 30 requests only compute00–03, gate before measurement, validation per run, no access to other users' files/jobs. **No cluster job submitted** (last submitted: 35324).

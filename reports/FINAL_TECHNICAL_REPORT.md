@@ -64,7 +64,7 @@ We rebuilt this inside **MVAPICH2 2.3.7** (the authors' build is not public) and
 
 | token | setting | purpose |
 |---|---|---|
-| `pf0` / `pf3` | `MV2_ODP_ZSR_PREFETCH=0` / `3` | no per-message prefetch / the paper's prefetch points moved to an asynchronous helper thread |
+| `pf0` / `pf3` | `MV2_ODP_ZSR_PREFETCH=0` / `3` | no per-message prefetch / the paper's prefetch points moved to an asynchronous helper thread (in application runs the helper inherits, and shares, its rank's core; a variant `pf4` with explicit helper placement is designed but not built, D-041) |
 | `rnr1` | `MV2_DEFAULT_MIN_RNR_TIMER=1` | 0.01 ms RNR wait instead of 0.64 ms (paper Fig. 6 "Tuned") |
 | `mpl` | `MV2_ODP_MEMPOLICY=local` | an explicit local memory policy; the kernel's NUMA balancing then skips the process (no kernel change) |
 | `mma` | `MALLOC_MMAP_MAX_=0 MALLOC_TRIM_THRESHOLD_=-1` | malloc keeps freed memory, so pages are not unmapped and re-faulted |

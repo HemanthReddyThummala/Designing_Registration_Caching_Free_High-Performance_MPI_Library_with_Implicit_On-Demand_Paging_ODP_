@@ -1,13 +1,13 @@
 # Execution plan, 2026-12-08: confirmation, asynchronous prefetch, 128 ranks on 7 nodes, AWP-ODC
 
-_Prepared for the student's review. **Nothing here is submitted.** Every job needs explicit approval, and they run one at a time with no overlap. compute07 is never used (D-038). Paper-settings schemes and named variants stay in separate columns, and nothing replaces an existing result. Job scripts are in `cluster_scripts/` for review._
+_Prepared for the student's review. **Nothing here is submitted.** Every job needs explicit approval, and they run one at a time with no overlap. compute07 is never used (D-038). Paper-settings schemes and named variants stay in separate columns, and nothing replaces an existing result. Job scripts are in `cluster_scripts/` for review. **Revised 2026-12-08 after the student's review:** job 30 acceptance and statistics (Sec. 1), `pf4` placement design (Sec. 2). Still nothing submitted._
 
 ## Summary of proposed jobs
 | # | Script | Purpose | Nodes | Runs | Est. time | Walltime |
 |---|---|---|---|---|---|---|
 | 1 | `30_g500_pf0_confirm.pbs` | Graph500 no-prefetch confirmation, same day as Pin-down | compute00–03 | 18 | 60–65 min | 1 h 45 min |
 | 2a | (to write after approval) | read-only prefetch diagnostic: driver version, H1 vs H2 | compute00/01 | — | ≈ 5 min | 15 min |
-| 2b | (to write after `pf4` is built) | micro-benchmarks `pf1`/`pf3`/`pf4`/`pf0` | compute00/01 | ≈ 48 | ≈ 12 min | 30 min |
+| 2b | (to write after `pf4` is approved and built) | micro-benchmarks `pf1`/`pf3`/`pf4 spare`/`pf4 sibling`/`pf0` | compute00/01 | ≈ 56 | ≈ 14 min | 30 min |
 | 3a | `24b_npb128_n7_smoke.pbs` | NPB class A, 128 ranks, correctness | compute00–06 | 24 | 8–12 min | 30 min |
 | 3b | `25b_npb128_n7_classB.pbs` | NPB class B, 128 ranks, measurement | compute00–06 | 144 | 40–65 min | 2 h |
 | 3c | `26b_g500_s26_n7_calib.pbs` | Graph500 SCALE 26, Pin-down calibration | compute00–06 | 1 | 10–20 min | 45 min |
@@ -47,11 +47,37 @@ _Prepared for the student's review. **Nothing here is submitted.** Every job nee
 - Walltime 1 h 45 min. Job 21 showed that our estimates can be low, so the margin is about 60 %.
 - Memory per node: < 10 GB of 125 GB.
 
-**Result reported:**
-- mean (min–max) BFS time per variant and SCALE, with ratios to `pin` and to `pin_rnr1_mpl_mma`;
+**Acceptance, in this order (revised 2026-12-08):**
+1. **Gate first.** If `gate.txt` does not show both a passed placement check (16 ranks on each of compute00–03) and a passed MPI start-up check, the job has already stopped before measuring. No result is accepted and no conclusion is drawn.
+2. **Per run** (`analysis/g500_confirm_stats.py`), a run is accepted only if:
+   - its `job_log.txt` line says `exit=0` and `verification=SUCCESSFUL` (Graph500's own validation of every BFS tree);
+   - the run file has a BFS result and no "Validation failed" or "No results printed";
+   - it has exactly 64 per-rank statistics lines, 16 on each of compute00–03, and none on any other host;
+   - the mode matches the variant: `mode=pin` on all 64 ranks for `pin*`, and `zsr=1` with `zsr_pf_mode=0` on all 64 ranks for the no-prefetch variant.
+3. A rejected run is listed with its reason. It is never re-run inside the job or silently left out.
+
+**Result reported (revised 2026-12-08), per SCALE:**
+- the **three individual BFS mean times** of each variant (r1, r2, r3);
+- **mean**, **sample standard deviation** (n − 1) and **min–max**. With n = 3 the SD is only a rough spread indicator; this is stated next to it;
+- **paired ratios per repetition**: each ratio uses the variant run and the reference run of the *same* repetition, so drift between repetitions cancels:
+  - `optimal_pf0_rnr1_mpl_mma / pin` (paper-settings reference),
+  - `optimal_pf0_rnr1_mpl_mma / pin_rnr1_mpl_mma` (like-for-like reference),
+  - `pin_rnr1_mpl_mma / pin` (effect of the tuning on Pin-down itself);
+- for each ratio, the mean of the three paired ratios and the ratio of the means;
 - the faults and invalidations seen.
 
-**Decision rule:** the variant counts as "at Pin-down level" only if its mean lies within the min–max range of the matching Pin-down reference at both SCALEs. Otherwise the measured ratio is reported as it is.
+**Decision rule (unchanged):** the variant counts as "at Pin-down level" against a reference only if its mean lies within that reference's min–max range at **both** SCALEs, and only if all 3 repetitions of every variant were accepted.
+- Otherwise the measured ratios are reported as they are.
+- The output also says which side of the range a mean falls on, because the rule as written rejects a variant that is **faster** than every Pin-down run. For example, the old 35323 value at SCALE 24 (1.134 s) is below Pin-down's 1.192–1.220. Such a case is reported as "below the range (faster)", never as "at Pin-down level". The rule itself is not changed.
+
+**Confirmations for job 30 (checked in the script and plan, 2026-12-08):**
+- **Nodes:** the PBS request names only compute00, compute01, compute02 and compute03 (`host=` in each `select` chunk, `place=scatter:excl`). The gate and every accepted run check that all 64 ranks ran there, 16 per node. compute04–07 are not requested.
+- **Order:** the placement and start-up gate run before the first measurement; Graph500's validation runs inside every run; the analysis accepts nothing that fails either.
+- **Access:** the job reads only our repository and our MPI install under `/home/student4/BT2024105/`, and writes only to `/home/student4/.pbs_route/output/odp_results/g500conf_<JOBID>/`. No other user's files, jobs or directories are read or touched.
+- **Status:** not submitted. No cluster job has been submitted since job 35324.
+- **Side benefit:** the gate's start-up check prints MVAPICH2's core binding of all 64 ranks (`MV2_SHOW_CPU_BINDING=1`). That gives the measured 16-per-node core map that the `pf4` placement design (Sec. 2) needs, at no extra cost.
+
+The analysis script was tested on copies of the job 35303/35323 files, including deliberately broken cases: a failed exit code, a rank on compute07, and a failed gate. These were test copies in a scratch folder, not results.
 
 ---
 
@@ -71,15 +97,26 @@ _Prepared for the student's review. **Nothing here is submitted.** Every job nee
    - `ofed_info` and the module symbols on a compute node;
    - extended `verbs_pingpong -t prefetch` recording wall time vs thread CPU time, involuntary context switches, and when `num_prefetch_pages` changes.
    - This separates H1 from H2. Read-only.
-2. **Code:** new named variant `pf4`, default off.
+2. **Code:** new named variant `pf4`, default off. **Not implemented until the placement design below is approved** (revised 2026-12-08; full design: `ASYNC_PREFETCH_INVESTIGATION.md` Sec. 8).
    - It uses the paper's prefetch points; the MPI thread only enqueues.
-   - The helper thread is bound to a spare CPU (`MV2_ODP_PF_CPUS`).
    - The queue is bounded, with drops counted.
    - `pf1` is not touched.
+   - **One helper thread per MPI rank, not per node.** The prefetch verb acts on the calling process's own memory registration and address space, so a thread in another process cannot prefetch for a rank.
+   - **Two explicit placement modes, nothing automatic:**
+     - **`spare`:** the helpers of all ranks on a socket share the unused physical cores of that socket, from a CPU list written by the job script from the measured core map;
+     - **`sibling`:** each helper runs on the unused second hardware thread of its own rank's core.
+   - **Fail-closed:** if the binding cannot be set or read back as intended, the run aborts. There is no silent fallback.
+   - **Capacity check:** from jobs 35303/35323, each rank needs about 0.5 of a core for prefetch work during BFS, so about 8–9 cores per node at 16 ranks and 9–11 at 18–19 ranks. Unused physical cores: 19 (micro-benchmark, 1 rank per node), 4 (16 per node), 1–2 (18–19 per node).
+   - **Therefore:**
+     - `spare` is sound only for the 1-rank-per-node micro-benchmarks;
+     - for applications only `sibling` has enough capacity, and it shares the rank's core (a labelled confound);
+     - `pf4` is **not** proposed for the 128-rank runs.
 3. **2b — micro-benchmarks** (≈ 12 min, compute00/01):
    - `pin`, `optimal` (`pf1`), `optimal_pf3`, `optimal_pf4`, `optimal_pf0`, with and without `rnr1_mpl_mma`, with timing on;
    - data check first; 2 repetitions.
-4. **Graph500 with `pf4`:** only if 2b shows a clear gain, as a separate later proposal.
+   - In 2b, `pf4` runs in both modes: `spare` (helper on an idle physical core of the rank's socket) and `sibling`. Comparing them measures the cost of sharing the core.
+4. **Graph500 with `pf4`:** only if 2b shows a clear gain, as a separate later proposal, in `sibling` mode at 64 ranks (16 per node).
+   - Its best possible result is about the no-prefetch variant's time, because `pf0` already reaches Pin-down level. Its value is faithfulness to the paper's asynchronous design, not speed.
 
 **Labelling:** `pf4` is "our realisation of the paper's asynchronous call (helper thread on a spare CPU)". It uses CPU capacity that is reported. It is a variant; the paper-settings Optimal (`pf1`) stays the reproduction result.
 

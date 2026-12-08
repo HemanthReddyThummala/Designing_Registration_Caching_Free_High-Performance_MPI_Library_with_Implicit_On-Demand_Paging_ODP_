@@ -316,3 +316,20 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
 - **Reporting:** the changed density (18–19 vs 16 per node) is documented. Only ratios to Pin-down from the same job are compared.
 - **Scripts:** 24b–27b replace 24–27, which must not be submitted (D-038).
 
+## D-041 (2026-12-08): `pf4` placement design and job 30 acceptance/statistics (revised plan, not approved yet)
+- **`pf4`: one helper thread per MPI rank**, not per node. The prefetch verb works only on the calling process's own registration and address space; a per-node helper would need a cross-process path that MLNX_OFED 4.x does not have.
+- **Two explicit placement modes:**
+  - `spare`: unused physical cores of the rank's socket, from a CPU list derived from the measured core map;
+  - `sibling`: the SMT sibling of the rank's own CPU.
+  - Fail-closed: the run aborts if the binding cannot be set or verified. No fallback.
+- **Capacity estimate** (jobs 35303/35323): ≈ 0.5–0.6 core per rank during BFS, so ≈ 8–9 cores per node at 16 ranks and ≈ 9–11 at 18–19, against 4 and 1–2 unused physical cores.
+  - `spare` is sound only for 1-rank-per-node micro-benchmarks;
+  - applications only in `sibling` mode, labelled as sharing the rank's core;
+  - no `pf4` at 128 ranks.
+- **Job 30:**
+  - results are accepted only after a passed placement/start-up gate, and per run only with exit 0, Graph500 validation SUCCESSFUL, 16 ranks on each of compute00–03 and the expected mode;
+  - reported: all three values, mean, sample SD, min–max, paired per-repetition ratios;
+  - the min–max decision rule is unchanged; the output marks means below the range (faster) separately;
+  - script `analysis/g500_confirm_stats.py`.
+- Design and details: `reports/ASYNC_PREFETCH_INVESTIGATION.md` Sec. 8, `reports/EXECUTION_PLAN_2026-12-08.md` Sec. 1–2.
+

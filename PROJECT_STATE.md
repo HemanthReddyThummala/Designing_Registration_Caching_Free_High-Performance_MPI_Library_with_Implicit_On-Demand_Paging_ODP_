@@ -118,7 +118,7 @@ Legend: ✅ VERIFIED (raw output read by the assistant from the cluster) · 🟢
 - Fig. 12b (256 processes): blocked, cluster has 160 cores.
 
 ## Exact next action
-Get the student's approval for the plan in `reports/EXECUTION_PLAN_2026-12-08.md` (suggested order 30 → 2a → pf4 → 2b → 24b → 25b → 26b → 27b); meanwhile work on the slides and report. Scripts 24–27 (8 nodes) must not be submitted.
+The plan in `reports/EXECUTION_PLAN_2026-12-08.md` was revised on 2026-12-08 after the student's review (D-041): job 30 acceptance and statistics (`analysis/g500_confirm_stats.py`), and the `pf4` placement design (`ASYNC_PREFETCH_INVESTIGATION.md` Sec. 8; `pf4` not implemented). **Wait for the student's separate explicit approval of job 30**; nothing is submitted until then (suggested order 30 → 2a → pf4 → 2b → 24b → 25b → 26b → 27b); meanwhile work on the slides and report. Scripts 24–27 (8 nodes) must not be submitted.
 
 ## Where results are
 - **Job 34026:** cluster `/home/student4/.pbs_route/output/odp_results/verbs_34026/` (95 files); laptop copy `results/verbs_34026/` (92 entries, executables excluded; uncommitted); job log `/home/student4/.pbs_route/output/student4_20261201_212155_807324595.out/.err`.
