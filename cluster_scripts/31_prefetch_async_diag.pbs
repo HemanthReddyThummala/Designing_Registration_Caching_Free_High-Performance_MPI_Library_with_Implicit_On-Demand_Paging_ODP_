@@ -1,0 +1,93 @@
+#!/bin/bash
+#==============================================================================
+# 31_prefetch_async_diag.pbs - read-only asynchronous-prefetch diagnostic
+#     (D-039, plan item "2a"; approved by the student 2026-12-08, this job only)
+#
+# One node (compute00, exclusive), single process, no network traffic, no MPI.
+# Nothing on the system is changed: no driver/kernel/sysfs writes, no module
+# loading, no permission changes. The only "setting" is the CPU binding of our
+# OWN test process (sched_setaffinity on itself).
+#   Step 1  driver identity on the compute node (read-only):
+#           uname -r, ofed_info -s, modinfo mlx5_ib, the module's symbol table
+#           (prefetch_work / mlx5_ib_odp_async_prefetch_init present in 4.3?),
+#           /proc/kallsyms names, installed OFED kernel sources if any (the
+#           prefetch code path is printed, not built).
+#   Step 2  src/prefetch_diag.c: per prefetch call, wall time vs the calling
+#           thread's CPU time, its run-queue wait, its context switches, and
+#           when the driver's num_prefetch_pages counter moves - caller bound
+#           to CPU 2 (socket 0) and then to CPU 12 (socket 1).
+# Expected ~2-4 min; walltime 15 min.
+# Results: /home/student4/.pbs_route/output/odp_results/pfdiag_<JOBID>/ (D-022)
+#==============================================================================
+#PBS -N odp_pfdiag
+#PBS -q workq
+#PBS -l select=1:ncpus=20:mpiprocs=1:host=compute00
+#PBS -l place=excl
+#PBS -l walltime=00:15:00
+#PBS -j oe
+
+set -u
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+REPO_ROOT=""
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    if [ -n "$cand" ] && [ -f "$cand/build.sh" ] && [ -d "$cand/src" ] && [ -f "$cand/cluster_scripts/lib_pair.sh" ]; then
+        REPO_ROOT=$(cd "$cand" && pwd -P); break
+    fi
+done
+[ -n "$REPO_ROOT" ] || { echo "ERROR: repository root not found. Stopping before any work."; exit 1; }
+cd "$REPO_ROOT" || exit 1
+echo "===== job start $(date) on $(hostname); id=$(id -un); repo=$REPO_ROOT"
+. "$REPO_ROOT/cluster_scripts/lib_pair.sh" || { echo "ERROR: lib_pair.sh"; exit 1; }
+results_init pfdiag || exit 1
+case "$(hostname)" in compute00*) ;; *) echo "STOPPING: expected compute00, got $(hostname)"; exit 1 ;; esac
+
+echo "===== Step 0: build (into $BIN) ====="
+bash build.sh "$BIN" || { echo "STOPPING: build failed (log: $BIN/build.log)"; exit 1; }
+[ -x "$BIN/prefetch_diag" ] || { echo "STOPPING: prefetch_diag not built"; exit 1; }
+
+echo "===== Step 1: driver identity (read-only) ====="
+{
+    echo "## uname -r";            uname -r
+    echo "## ofed_info -s";        (ofed_info -s 2>&1 || /usr/bin/ofed_info -s 2>&1) | head -3
+    MODINFO=$(command -v modinfo 2>/dev/null || echo /sbin/modinfo)
+    echo "## modinfo mlx5_ib ($MODINFO)"
+    "$MODINFO" mlx5_ib 2>&1 | grep -E '^(filename|version|srcversion|vermagic|description):'
+    KO=$("$MODINFO" -n mlx5_ib 2>/dev/null)
+    echo "## module file: ${KO:-<not found>}"
+    if [ -n "$KO" ] && [ -r "$KO" ]; then
+        ls -l "$KO"
+        case "$KO" in
+            *.xz) xz -dc "$KO" > "$OUT/mlx5_ib.ko.tmp" 2>/dev/null && KOF="$OUT/mlx5_ib.ko.tmp" ;;
+            *)    KOF="$KO" ;;
+        esac
+        echo "## nm: symbols matching prefetch / odp_async / pagefault_single (all listed)"
+        nm "$KOF" 2>&1 | grep -E -i 'prefetch|odp_async|pagefault_single|schedule_work' || echo "(none)"
+        rm -f "$OUT/mlx5_ib.ko.tmp"
+    else
+        echo "module file not readable"
+    fi
+    echo "## /proc/kallsyms names (loaded kernel; addresses hidden for non-root)"
+    grep -E -i 'prefetch_work|odp_async_prefetch|mlx5_ib_prefetch|ib_uverbs_exp_prefetch' /proc/kallsyms 2>&1 | awk '{print $2, $3, $4}' || echo "(none)"
+    echo "## OFED kernel sources installed on this node"
+    ls -d /usr/src/mlnx-ofa_kernel* /usr/src/ofa_kernel* 2>&1
+    for SRC in /usr/src/mlnx-ofa_kernel*/drivers/infiniband/hw/mlx5/odp_exp.c /usr/src/ofa_kernel*/*/drivers/infiniband/hw/mlx5/odp_exp.c; do
+        [ -r "$SRC" ] || continue
+        echo "### $SRC : prefetch code path (printed only)"
+        grep -n -E 'prefetch|schedule_work|queue_work|pagefault_single_data_segment' "$SRC"
+        echo "### body of mlx5_ib_prefetch_mr"
+        sed -n '/^int mlx5_ib_prefetch_mr/,/^}/p' "$SRC"
+    done
+    echo "## rpm packages (names only)"
+    rpm -qa 2>/dev/null | grep -i -E 'mlnx-ofa_kernel|kernel-mft|libibverbs' | sort
+} > "$OUT/driver_identity.txt" 2>&1
+cat "$OUT/driver_identity.txt"
+
+echo "===== Step 2: prefetch call anatomy (single process) ====="
+for C in 2 12; do
+    echo "--- caller bound to CPU $C"
+    timeout 300 "$BIN/prefetch_diag" -C "$C" -n 50 > "$OUT/prefetch_diag_cpu$C.txt" 2>&1
+    echo "exit code: $?"
+    grep -E '^(INFO|JIFFIES|DONE|FATAL)' "$OUT/prefetch_diag_cpu$C.txt"
+done
+echo "===== DONE $(date) ====="
+echo "Results folder: $OUT"

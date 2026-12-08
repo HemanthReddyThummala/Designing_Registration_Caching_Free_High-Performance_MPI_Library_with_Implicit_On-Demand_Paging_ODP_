@@ -50,7 +50,7 @@ CFLAGS="-std=gnu99 -O2 -g -Wall -Wno-unused-function $DEFS"
 } > "$LOG"
 
 ok=1
-for prog in verbs_pingpong proto_bench; do
+for prog in verbs_pingpong proto_bench prefetch_diag; do
     if $CC $CFLAGS -o "$BIN/$prog" src/$prog.c src/odp_common.c -libverbs -lrt >> "$LOG" 2>&1; then
         echo "built $BIN/$prog" | tee -a "$LOG"
     else

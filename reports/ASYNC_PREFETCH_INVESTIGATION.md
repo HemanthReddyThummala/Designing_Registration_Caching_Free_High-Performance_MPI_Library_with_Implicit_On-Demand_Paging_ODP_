@@ -148,3 +148,41 @@ Node: 2 sockets × 10 physical cores, each with 2 hardware threads (40 logical C
    - `pf4` at 128 ranks;
    - `pf4 spare` with 16 or more ranks per node;
    - reducing ranks per node to free physical cores, for example 8 ranks plus 8 helper cores per node. That would change the process layout against every other scheme and the paper. It is possible only as a separately labelled experiment, if asked.
+
+## 9. Diagnostic job 31 ("2a"): method and interpretation fixed before the run (2026-12-08)
+_Approved by the student on 2026-12-08: this read-only diagnostic only. No `pf4`, no micro-benchmark, no NPB/Graph500._
+
+**Script and program:**
+- `cluster_scripts/31_prefetch_async_diag.pbs` runs on compute00 (exclusive), single process, with no network traffic and no MPI.
+- `src/prefetch_diag.c` is a new program; existing tests are unchanged. `build.sh` now also builds it.
+- **Nothing on the system is changed.** The only binding is our own test process's.
+
+**Step 1: driver identity on the compute node (read-only):**
+- `uname -r`, `ofed_info -s`, `modinfo mlx5_ib`;
+- the module's symbol table (`nm`): are `prefetch_work` / `mlx5_ib_odp_async_prefetch_init` present in 4.3?
+- names in `/proc/kallsyms`;
+- installed OFED kernel sources, if any: the prefetch code path is printed, not built.
+
+**Step 2: per prefetch call** (explicit-ODP and implicit keys; 4 KB, 64 KB, 1 MB, 4 MB; 50 fresh buffers and 10 calls on already-mapped buffers per size), with the caller bound to CPU 2 and then CPU 12. The program records:
+- `wall_us`: elapsed time of the call;
+- `cpu_us`: CPU time of the calling thread, including its time inside the system call;
+- `wait_us`: time the calling thread was runnable but another task ran on its CPU (scheduler statistics);
+- the involuntary and voluntary context switches of the calling thread;
+- the CPU before and after the call;
+- the increase of the driver counter `num_prefetch_pages` right after return, after a further 1 ms busy wait, and after a further 10 ms sleep;
+- per size, the kernel time (jiffies, coarse) of the caller's CPU and of all other CPUs.
+
+**Signatures fixed before the run** (judged mainly on fresh 1 MB and 4 MB calls, where the call takes tens to hundreds of µs):
+
+| outcome | `cpu_us` vs `wall_us` | `wait_us` | involuntary switches | `num_prefetch_pages` | module symbols / source |
+|---|---|---|---|---|---|
+| **H1** (4.3 maps inside the call) | ≈ equal (≥ 0.8) | ≈ 0 | ≈ 0 | full count at return | no async symbols, or source calls the mapping directly |
+| **H2** (async, worker on caller's CPU) | `cpu_us` ≪ `wall_us` (≤ 0.3) | ≈ `wall_us − cpu_us` | ≥ 1 per call | full at return (the worker ran before the caller resumed) | async symbols / `schedule_work` present |
+| asynchronous on another CPU (neither) | `wall_us` small | ≈ 0 | ≈ 0 | grows after return | async symbols present |
+
+- Anything else is reported as **inconclusive**, with the data.
+- **Facts vs hypotheses:** the symbol and source findings are direct observations. The timing signatures are indirect evidence and are labelled as such.
+- **Limits:**
+  - `num_prefetch_pages` is device-wide and is read via sysfs, which takes some µs after return;
+  - jiffies are 10 ms granularity;
+  - if the kernel lacks per-thread scheduler statistics, `wait_us` is −1 and the decision rests on CPU time vs wall time and on context switches.
