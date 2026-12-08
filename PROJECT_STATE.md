@@ -1,6 +1,6 @@
 # PROJECT STATE
 
-_Last updated: 2026-12-06 (assistant) — "maximum faithful reproduction" mandate: paper audit (`reports/PAPER_AUDIT_CHECKLIST.md`); Optimal paper-faithful (no FIN, D-034); vbuf prefetch (D-035); application settings (D-036); NPB class A + B verified and analysed (35263, 35271, 35302); Graph500 and AWP-ODC-OS smokes correct (35269, 35274); final technical report drafted (`reports/FINAL_TECHNICAL_REPORT.md`). Main status record (history: PROGRESS_LOG.md, reasons: DECISIONS.md, consolidated context: CHATGPT_HANDOVER.md)._
+_Last updated: 2026-12-08 (assistant) — jobs 35323 (Graph500 Optimal without prefetch: 0.94–0.97× Pin-down, variant) and 35324 (lean implementation: negligible, ≈ 20 ns/post) done, `reports/JOB_35323_35324_PF0_LEAN.md`; compute07 excluded (D-038). Earlier: 2026-12-06 — "maximum faithful reproduction" mandate: paper audit (`reports/PAPER_AUDIT_CHECKLIST.md`); Optimal paper-faithful (no FIN, D-034); vbuf prefetch (D-035); application settings (D-036); NPB class A + B verified and analysed (35263, 35271, 35302); Graph500 and AWP-ODC-OS smokes correct (35269, 35274); final technical report drafted (`reports/FINAL_TECHNICAL_REPORT.md`). Main status record (history: PROGRESS_LOG.md, reasons: DECISIONS.md, consolidated context: CHATGPT_HANDOVER.md)._
 
 ## Reproduction objective
 Reproduce and evaluate, as faithfully as our cluster allows, the HiPC 2017 paper
@@ -105,9 +105,8 @@ Legend: ✅ VERIFIED (raw output read by the assistant from the cluster) · 🟢
 
 ## Pending work
 1. Awaiting the student's decisions (nothing submitted):
-   - job 23b: repeat of the no-prefetch Graph500 run on compute00–03 (approved; held after job 35313 revealed the compute07 problem, to report first);
-   - job 29 / 35313 done: **compute07 cannot start PBS tasks** (D-038), compute04/06 fine;
-   - job 28: Optimal overhead and lean measurement;
+   - done: job 29 / 35313 (**compute07 cannot start PBS tasks**, D-038), job 23b / 35323 (no-prefetch Graph500, validated, 0.94–0.97×, 1 rep), job 28 / 35324 (lean ≈ 20 ns/post, negligible; residual 16–64 KB gap not in our software steps, unexplained);
+   - possible: more repetitions of the no-prefetch Graph500 run with a same-day Pin-down reference (approval needed);
    - jobs 24–27: 128-rank NPB and Graph500 SCALE 26 (`reports/EXECUTION_PLANS_128_256.md`);
    - AWP: job 22 (substitute) or evaluating SCEC AWP-ODC-SGT (`reports/JOB22_AWP_BRIEF.md`).
 2. Optional (approval): 128-process runs, see `reports/SCALE_128_FEASIBILITY.md`; Graph500 `optimal_pf0_rnr1_mpl_mma` check; refresh micro-benchmarks (jobs 11/14) with the D-035 library.

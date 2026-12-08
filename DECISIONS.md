@@ -272,6 +272,8 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
   - No result is reported.
   - The job is not resubmitted without approval; repeating it on compute00–03 is prepared as `23b`.
   - A node launch check comes before any 8-node job.
+- **Measured 2026-12-08 (job 35324):** lean saves ≈ 15–25 ns per post (≤ 0.4 µs latency) and has no consistent bandwidth effect. **Kept default off**; it is not used for any reported number (`reports/JOB_35323_35324_PF0_LEAN.md`).
+- **Job 23b = 35323 (compute00–03):** `optimal_pf0_rnr1_mpl_mma` on Graph500 validated, 0.97× / 0.94× Pin-down (SCALE 22/24, 1 repetition). Reported as a named variant only; the paper-settings Optimal (1.51× / 1.40×) stays the reproduction result.
 - **Other users.** Another project shares the student4 account and submits through the same wrapper. Its jobs (`BT2024001`) are not ours: we never touch them. Our job logs record node sharing.
 
 ## Known differences from the paper (so far)
@@ -295,3 +297,4 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
   - compute07 is not used until a new start-up check passes;
   - we do not try to repair it (system/admin matter, outside our permissions).
 - **Consequence:** whole-cluster (8-node) plans are blocked. A 7-node 128-rank alternative (18–19 ranks per node) needs the student's decision.
+- **Update 2026-12-08:** jobs 35323 (compute00–03) and 35324 (compute00/01) were host-pinned away from compute07 and both started normally (64 and 2 start-up lines). compute07 stays excluded from **all** our jobs, pinned or not, until the student approves a new start-up check and it passes. Scripts 24–27 (select=8) must not be submitted in their current form.

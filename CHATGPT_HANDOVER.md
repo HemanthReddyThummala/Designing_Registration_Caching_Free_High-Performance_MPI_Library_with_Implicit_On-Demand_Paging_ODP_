@@ -1,6 +1,6 @@
 # CHATGPT / ASSISTANT HANDOVER — NHPC Implicit-ODP project
 
-_Last updated: 2026-12-06 (MPI improvements D-034/D-035, application runs NPB/Graph500/AWP-ODC-OS, NPB class-B job 35302 running). Consolidated context. Main status record: PROJECT_STATE.md; history: PROGRESS_LOG.md; rationale: DECISIONS.md (D-001 … D-036); per-item audit: `reports/PAPER_AUDIT_CHECKLIST.md`. If this file and PROJECT_STATE.md disagree, PROJECT_STATE.md wins._
+_Last updated: 2026-12-06 (MPI improvements D-034/D-035, application runs NPB/Graph500/AWP-ODC-OS, NPB class-B job 35302 running). Consolidated context. Main status record: PROJECT_STATE.md; history: PROGRESS_LOG.md; rationale: DECISIONS.md (D-001 … D-038); per-item audit: `reports/PAPER_AUDIT_CHECKLIST.md`. If this file and PROJECT_STATE.md disagree, PROJECT_STATE.md wins._
 
 ## 1. Objective and paper
 - Paper: M. Li, X. Lu, H. Subramoni, D. K. Panda, **"Designing Registration Caching Free High-Performance MPI Library with Implicit On-Demand Paging (ODP) of InfiniBand"**, HiPC 2017, pp. 62–71, DOI 10.1109/HiPC.2017.00017. PDF in repo root.
@@ -91,7 +91,7 @@ D-005 standalone strategy · D-006 arena substitute · D-007 parameters (eager 1
 **Application measurements (Fig. 12/13)** with the improved paper-faithful library plus named variants. NPB class B running (35302); Graph500/AWP measurements awaiting approval. Then final report and slides.
 
 ## 11. Exact next steps
-1. Only after explicit approval: 23b (no-prefetch Graph500 on compute00–03), node launch check, job 28 (Optimal overhead / `zl`), jobs 24–27 (128 ranks), AWP (job 22 or SCEC AWP-ODC-SGT). Plans: `reports/EXECUTION_PLANS_128_256.md`, `reports/OPTIMAL_OVERHEAD_INVESTIGATION.md`, `reports/JOB22_AWP_BRIEF.md`.
+1. Done 2026-12-08: 23b (35323) and job 28 (35324), see `reports/JOB_35323_35324_PF0_LEAN.md`. Only after explicit approval: jobs 24–27 (128 ranks; blocked in their 8-node form by compute07, D-038; a 7-node alternative needs a decision), AWP (job 22 or SCEC AWP-ODC-SGT). **Never use compute07.** Plans: `reports/EXECUTION_PLANS_128_256.md`, `reports/OPTIMAL_OVERHEAD_INVESTIGATION.md`, `reports/JOB22_AWP_BRIEF.md`.
 - Another project (`BT2024001`) uses the same student4 wrapper; its jobs are not ours, never touch them.
 2. Finish `reports/FINAL_TECHNICAL_REPORT.md` (draft exists; Sec. 7.5/7.6/10 pending), 10th-standard slides.
 
@@ -121,6 +121,8 @@ D-005 standalone strategy · D-006 arena substitute · D-007 parameters (eager 1
 | 35265/35268/35270/35272/35273 | 16/20 | AWP smoke attempts and diagnosis (media files, 1 thread, 8x4/2x1 crash) → D-036 |
 | **35271** | 18 | NPB class A vbuf prefetch vs `nvp`, 72/72 verified; `npbvbufA_35271` |
 | **35274** | 16 | AWP smoke 6x6 240³, 4/4 correct; `awpsmoke_35274` |
+| **35324** | 28 | Optimal overhead + lean, compute00/01: 5/5 data checks PASS; prefetch > 99 % of paper-settings post cost; lean ≈ 20 ns/post (negligible); `zsrlean_35324`; `reports/JOB_35323_35324_PF0_LEAN.md` |
+| **35323** | 23b | Graph500 `optimal_pf0_rnr1_mpl_mma`, compute00–03: 2/2 validated, 0.97× / 0.94× Pin-down (1 rep, variant); `g500pf0_35323` |
 | **35313** | 29 | start-up check compute04–07: **compute07 cannot start PBS tasks** (error 15010); 04 ↔ 06 PASS; `reports/JOB_35313_STARTUP_CHECK.md`; D-038 |
 | 35312 | 23 | Graph500 `optimal_pf0_rnr1_mpl_mma`: both runs hung before MPI start-up on compute00/05/06/07 (06/07 new); no result; `reports/JOB_35312_GRAPH500_PF0.md` |
 | **35303** | 21 | Graph500 SCALE 22/24, 64 ranks; walltime ended it in rep 3; 31/31 completed runs validated; `reports/JOB_35303_GRAPH500.md`; `g500_35303` |

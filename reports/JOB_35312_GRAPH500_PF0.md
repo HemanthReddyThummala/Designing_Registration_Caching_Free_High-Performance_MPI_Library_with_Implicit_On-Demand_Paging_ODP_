@@ -29,6 +29,9 @@ _Script `cluster_scripts/23_graph500_optpf0.pbs` (commit `31a8e9c`), approved by
 - Every MPI run that includes compute07 hangs before any rank starts. A run without it (compute04 ↔ compute06) passed.
 - Job 35312 ran on compute00/05/06/**07**, so its hang is explained by compute07, not by the variant (`JOB_35313_STARTUP_CHECK.md`).
 
+## Update 2026-12-08: answered by job 35323
+- The same script, pinned to compute00–03, ran normally: both runs validated. No-prefetch Optimal was 0.97× (SCALE 22) and 0.94× (SCALE 24) of Pin-down, 1 repetition (`JOB_35323_35324_PF0_LEAN.md`).
+
 ## Verdict (written before job 35313)
 - **Status: inconclusive (infrastructure).** The run failed before the experiment started, so it says nothing about the prefetch question.
 - **Most likely cause:** process launch or MPI start-up across compute06/07. It is **not proven**, because we cannot log into compute nodes, and the job captured no stack traces.

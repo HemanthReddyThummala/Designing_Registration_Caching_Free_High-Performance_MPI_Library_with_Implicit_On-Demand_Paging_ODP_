@@ -72,5 +72,7 @@ Dividing by the message counts (`recv_posted`, `sends`) gives the cost per messa
 
 ## 6. Result so far
 - **Most of Optimal's per-message cost on this platform comes from the blocking prefetch verb.** Removing it is a deviation from the paper, so it stays a named variant.
-- **The faithful improvements (lean) are implemented and built, but not yet measured.** Their expected effect is small.
-- **Graph500 follow-up (job 35312):** no data, because the runs hung before MPI start-up on a new node set (`JOB_35312_GRAPH500_PF0.md`). It needs a repeat on known-good nodes.
+- ~~The faithful improvements (lean) are implemented and built, but not yet measured.~~ **Measured in job 35324 (2026-12-08):** lean saves ≈ 15–25 ns per post and skips 1.6–18 M empty polls, i.e. ≤ 0.4 µs latency; no consistent bandwidth effect. Paper settings with lean: 2.15× Pin-down at 16 KB (2.18× without). **Lean does not close the gap; kept default off.**
+- **Per-step costs (job 35324):** paper settings 29–47 µs per posted buffer, > 99 % in the prefetch verb; no-prefetch variant 0.12–0.24 µs per post, send CQE → completion 0.10–0.15 µs. The residual no-prefetch gap (+2.3 µs at 16 KB) is **not** in these timed steps and remains unexplained (handshake / second QP / HCA ODP path, not measured).
+- ~~Graph500 follow-up (job 35312): no data.~~ **Repeated as job 35323 on compute00–03:** validated; no-prefetch Optimal 0.97× / 0.94× Pin-down (SCALE 22/24, 1 repetition), against 1.51× / 1.40× for the paper settings.
+- Full report: `JOB_35323_35324_PF0_LEAN.md`.

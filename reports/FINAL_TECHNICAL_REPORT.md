@@ -19,7 +19,7 @@ We rebuilt this inside **MVAPICH2 2.3.7** (the authors' build is not public) and
 | Eager range (≤ 16 KB): implicit schemes as fast as Pin-down (Fig. 11) | **Reproduced** |
 | Optimal ≈ Pin-down for large messages (Fig. 11), paper configuration | **Not reproduced**: 1.33–2.07× Pin-down latency. Causes identified and measured (Sec. 6.3) |
 | Optimal ≈ Pin-down with our named variants (same algorithm, no blocking prefetch, OS-side settings) | 1.00–1.04× latency from 256 KB, bandwidth 0.94–0.99× |
-| Applications (Fig. 12): NPB, Graph500, AWP-ODC run correctly with all four schemes | **Correctness only.** AWP-ODC is a substitute code (AWP-ODC-OS), not the paper's. Performance (Sec. 7): paper configuration 1.0–3.0× Pin-down on NPB class B (FT 5–33×), Graph500 Basic 1.21–1.39× and Optimal 1.40–1.51×. With our named variants: NPB 0.84–1.12× (Optimal on CG 1.38×), Graph500 Basic 0.98–1.04× and Optimal 1.24–1.27×. |
+| Applications (Fig. 12): NPB, Graph500, AWP-ODC run correctly with all four schemes | **Correctness only.** AWP-ODC is a substitute code (AWP-ODC-OS), not the paper's. Performance (Sec. 7): paper configuration 1.0–3.0× Pin-down on NPB class B (FT 5–33×), Graph500 Basic 1.21–1.39× and Optimal 1.40–1.51×. With our named variants: NPB 0.84–1.12× (Optimal on CG 1.38×), Graph500 Basic 0.98–1.04×, Optimal pf3 1.24–1.27× and Optimal without prefetch 0.94–0.97× (1 repetition, job 35323). |
 | Application pinned memory (Fig. 13): Pin-down GBs vs implicit 0 | **Reproduced** for Pin-down vs implicit; Explicit-ODP differs (Sec. 7.4) |
 | 256 processes (Fig. 12b) | **Blocked**: the cluster has 160 cores |
 
@@ -132,7 +132,8 @@ Latency, ratio to Pin-down (job 35262):
 | **optimal_pf0_rnr1_mpl_mma** | 1.20 | 1.12 | 1.04 | 1.01 | 1.00 |
 
 - Bandwidth of the best variant: 0.94–0.99× Pin-down at 256 KB–4 MB. The paper configuration reaches 0.30–0.82×.
-- **Remaining gap:** 1.12–1.20× (+2–3 µs) at 16–64 KB. This is the cost of the extra receive post on the second QP and polling a second CQ.
+- **Remaining gap:** 1.12–1.20× (+2–3 µs) at 16–64 KB. ~~This is the cost of the extra receive post on the second QP and polling a second CQ.~~ Corrected 2026-12-08 (job 35324): our timed software steps (receive post, send post, completion) take < 0.5 µs per message in total, so most of the gap lies outside them, in the extra handshake, the second QP or the HCA's ODP path. That split was **not measured**; the cause stays **unexplained**.
+- **Lean implementation (`zl`, faithful, job 35324):** saves ≈ 20 ns per post and does not change the picture. The paper settings with lean are 2.15× at 16 KB (2.18× without). Kept off (D-037). `JOB_35323_35324_PF0_LEAN.md`.
 
 ### 6.4 Basic
 - Paper: 1.20× Pin-down at 256 KB (Fig. 11a). Ours: 1.08× at 256 KB, 1.49× at 1 MB, and 1.03× with the tuned variant (job 35259).
@@ -243,8 +244,11 @@ Mean BFS time, ratio to Pin-down:
   - Graph500 aggregates its messages into 32 KB buffers, so Optimal sends ~666 000 zero-copy messages per process per SCALE-24 run.
   - Each one pays the per-message overhead measured in Sec. 6.3: the prefetch call, and the receive post on the second QP.
 - **Comparability:** the paper used SCALE 26 at 128/256 processes, so only the ranking of the schemes is compared; absolute times are not.
-- **Follow-up without prefetch (job 35312):** `optimal_pf0_rnr1_mpl_mma` produced **no result**. Both runs hung before MPI start-up finished, on a node set never used before (`JOB_35312_GRAPH500_PF0.md`). The question stays open.
-- **Overhead investigation:** see `OPTIMAL_OVERHEAD_INVESTIGATION.md`. Most of Optimal's per-message cost here is the blocking prefetch verb, which is a platform property. Faithful implementation tuning (`zl`) is implemented but not yet measured.
+- **Follow-up without prefetch (job 35312 hung on compute07; repeated as job 35323 on compute00–03):** both runs validated. `optimal_pf0_rnr1_mpl_mma` (named variant, **not** the paper's design) took 0.505 s and 1.134 s, i.e. **0.97× / 0.94×** Pin-down (paper settings, job 35303) and 1.06× / 0.98× of Pin-down with the same rnr1/mpl/mma settings. Only 1 repetition, and the reference is from the previous day on the same nodes.
+  - So almost all of Optimal's Graph500 gap comes from the per-message prefetch.
+  - The paper-settings result (1.51× / 1.40×) remains the reproduction result.
+  - Figure `figures_app/g500_cmp_35303_35323_time.png`; report `JOB_35323_35324_PF0_LEAN.md`.
+- **Overhead investigation:** see `OPTIMAL_OVERHEAD_INVESTIGATION.md`. Most of Optimal's per-message cost here is the blocking prefetch verb (29–47 µs per posted buffer, > 99 % of the post cost, job 35324), which is a platform property. The faithful lean implementation (`zl`) was measured: ≈ 20 ns per post, negligible.
 
 ### 7.6 AWP-ODC-OS (job 35274 smoke; measurement job 22 **awaiting approval**)
 240³ grid, 36 ranks × 2 threads, 100 steps. All four schemes produce the identical receiver record (md5), with 95 non-zero steps.

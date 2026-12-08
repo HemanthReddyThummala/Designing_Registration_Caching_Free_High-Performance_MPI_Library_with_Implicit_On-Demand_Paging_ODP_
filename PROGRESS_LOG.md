@@ -309,3 +309,9 @@ Newest entries at the bottom. Never delete old entries.
   - `pbsdsh` did not return remote output, so the node facts and stacks were not captured.
   - D-038: compute07 excluded. 8-node plans blocked.
   - Stopped here as instructed, to report before jobs 23b and 28. Report `reports/JOB_35313_STARTUP_CHECK.md`.
+
+## 2026-12-08 — jobs 23b and 28 (approved), sequential, compute07 not used (assistant)
+- **Job 35323 (23b, Graph500 `optimal_pf0_rnr1_mpl_mma`, pinned compute00–03):** 64 start-up lines per run, both runs `verification=SUCCESSFUL`. BFS mean 0.505 s (SCALE 22) and 1.134 s (SCALE 24) → 0.97× / 0.94× Pin-down (paper settings, job 35303), 1.06× / 0.98× of Pin-down rnr1/mpl/mma. 10.5 M / 41.8 M zero-copy sends, 1 443 / 2 544 faults, 52 / 129 invalidations. 1 repetition; reference from the previous day.
+- **Job 35324 (28, lean and timing, pinned compute00/01):** 5/5 `MPI_ODP_CHECK` PASS. Paper settings 2.18× Pin-down at 16 KB (lean 2.15×); no prefetch 1.21× (lean 1.21×), 1.00× at ≥ 2 MB. Prefetch verb = 29–47 µs per posted buffer (> 99 % of post cost); no-prefetch post 0.12–0.24 µs; lean saves ≈ 15–25 ns per post and skips 1.6–18 M empty polls; no consistent bandwidth effect. Residual +2.3 µs at 16 KB is not in the timed software steps (< 0.5 µs); unexplained.
+- New: `analysis/zsr_timing.py`, `analysis/zsr_lean_plot.py`; figures `g500_cmp_35303_35323_{time,pinned}.png`, `zsrlean_35324_latency.png`; report `reports/JOB_35323_35324_PF0_LEAN.md`. D-037 (lean kept off) and D-038 (compute07 excluded from all jobs) updated.
+- Not submitted (awaiting approval): 128-rank NPB, Graph500 SCALE 26, AWP.
