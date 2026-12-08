@@ -298,3 +298,21 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
   - we do not try to repair it (system/admin matter, outside our permissions).
 - **Consequence:** whole-cluster (8-node) plans are blocked. A 7-node 128-rank alternative (18–19 ranks per node) needs the student's decision.
 - **Update 2026-12-08:** jobs 35323 (compute00–03) and 35324 (compute00/01) were host-pinned away from compute07 and both started normally (64 and 2 start-up lines). compute07 stays excluded from **all** our jobs, pinned or not, until the student approves a new start-up check and it passes. Scripts 24–27 (select=8) must not be submitted in their current form.
+
+## D-039 (2026-12-08): asynchronous prefetch — finding and labelling rule
+- **Finding (read-only desk work):** MLNX_OFED's `ibv_exp_prefetch_mr` is the only prefetch API. It has no sync/async flag and is documented as a best-effort hint.
+  - The **4.5** driver source (login node) queues the work with `schedule_work()` and returns, so it is **asynchronous by design**.
+  - Compute nodes run **4.3**; there the call behaves as blocking in our measurements (jobs 34029, 35324).
+  - Open: H1, 4.3 maps inside the call; H2, the worker runs on the caller's CPU and pre-empts it.
+- **Our call site (`pf1`) is faithful:** the paper's points, no waiting. It stays the reproduction baseline and is not changed.
+- **`pf3` weakness:** in application runs (MVAPICH2 core binding on), the helper thread inherits the rank's single core. Earlier `pf3` application results are interpreted with that caveat.
+- **Proposed `pf4`** (named variant, default off, not built yet): `pf3` with the helper bound to a spare CPU. It is labelled "our realisation of the paper's asynchronous call" and its CPU use is reported.
+- **Proposed read-only diagnostic job** to separate H1 and H2.
+- All of the above needs approval. Report: `reports/ASYNC_PREFETCH_INVESTIGATION.md`.
+
+## D-040 (2026-12-08): 128 ranks on 7 nodes (proposal, not approved yet)
+- **Placement:** compute00–06 whole nodes, 19 ranks on compute00/01 and 18 on compute02–06, taken from `PBS_NODEFILE` (`mpiprocs` per host, no `-ppn`). MVAPICH2 default binding; no hyper-threads.
+- **Gate first:** `lib_npb_run.sh` `PLACEMENT_EXPECT` checks 128 × `hostname` counts and a 128 × `osu_init` start-up (180 s timeout each) before any measurement, and stops the job on failure.
+- **Reporting:** the changed density (18–19 vs 16 per node) is documented. Only ratios to Pin-down from the same job are compared.
+- **Scripts:** 24b–27b replace 24–27, which must not be submitted (D-038).
+

@@ -1,7 +1,15 @@
 # lib_npb_run.sh - shared NPB runner for the ODP-patched MVAPICH2 (sourced by
 # the 1x_npb_*.pbs jobs, POSIX sh). The job sets, before sourcing:
 #   RESULTS_NAME  results folder prefix (odp_results/<name>_<JOBID>)
-#   NP PPN        MPI processes and processes per node
+#   NP PPN        MPI processes and processes per node. PPN may be empty
+#                 (PPN=""): then -ppn is not passed and hydra places ranks as
+#                 PBS_NODEFILE lists them (select ...:mpiprocs=N per host),
+#                 used for uneven placements such as 128 ranks on 7 nodes (D-040)
+#   PLACEMENT_EXPECT  optional, e.g. "compute00:19 compute01:19 compute02:18":
+#                 before any measurement, a start-up/placement gate launches
+#                 NP x hostname and NP x osu_init (Pin-down) with a timeout and
+#                 stops the job if the launch hangs or the per-host rank counts
+#                 differ (D-038/D-040)
 #   CLASS BMS     NPB class and benchmark list
 #   VARIANTS      variant names <scheme>[_pf<N>][_rnr<N>][_mpl][_mma][_fin][_nvp] (see job 11)
 #   REPS          repetitions per (variant, benchmark)
@@ -57,6 +65,26 @@ export PATH="$MPI/bin:$PATH"
 export LD_LIBRARY_PATH="$MPI/lib:${LD_LIBRARY_PATH:-}"
 mpiexec -info 2>&1 | grep -i -E "Launchers available" | tee "$OUT/hydra_info.txt"
 grep -q -w pbs "$OUT/hydra_info.txt" || { echo "STOPPING: no PBS launcher"; exit 1; }
+# start-up / placement gate (only if PLACEMENT_EXPECT is set)
+if [ -n "${PLACEMENT_EXPECT:-}" ]; then
+    echo "===== gate: placement + MPI start-up, expect: $PLACEMENT_EXPECT"
+    # shellcheck disable=SC2086
+    timeout "${GATE_TIMEOUT:-180}" mpiexec -launcher pbs -n "$NP" ${PPN:+-ppn $PPN} hostname > "$OUT/gate_hostname.txt" 2>&1
+    _grc=$?
+    _got=$(sed 's/\..*//' "$OUT/gate_hostname.txt" | grep -E '^compute[0-9]+$' | sort | uniq -c | awk '{ printf "%s:%s ", $2, $1 }' | sed 's/ $//')
+    _exp=$(echo "$PLACEMENT_EXPECT" | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//')
+    echo "gate hostname: rc=$_grc got=[$_got] expected=[$_exp]" | tee -a "$OUT/gate.txt"
+    [ "$_grc" = 0 ] && [ "$_got" = "$_exp" ] || { echo "STOPPING: placement gate failed (see gate_hostname.txt)"; exit 1; }
+    _osu="$MPI/libexec/osu-micro-benchmarks/mpi/startup/osu_init"
+    if [ -x "$_osu" ]; then
+        # shellcheck disable=SC2086
+        timeout "${GATE_TIMEOUT:-180}" mpiexec -launcher pbs -n "$NP" ${PPN:+-ppn $PPN} -genv MV2_ODP_MODE pin \
+            -genv MV2_USE_RDMA_FAST_PATH 0 -genv MV2_USE_SRQ 0 -genv MV2_USE_RDMA_CM 0 -genv MV2_SHOW_CPU_BINDING 1 "$_osu" > "$OUT/gate_osu_init.txt" 2>&1
+        _grc=$?
+        echo "gate osu_init (Pin-down, $NP ranks): rc=$_grc" | tee -a "$OUT/gate.txt"
+        [ "$_grc" = 0 ] || { echo "STOPPING: MPI start-up gate failed (see gate_osu_init.txt)"; exit 1; }
+    fi
+fi
 echo "KIND=$KIND NP=$NP PPN=$PPN CLASS=${CLASS:-} BMS=$BMS REPS=$REPS EAGER16=${EAGER16:-1} EXTRA_ENV=${EXTRA_ENV:-}" | tee "$OUT/variants.txt"
 
 # EAGER16=1 (default): paper protocol split, eager <= 16 KB (D-032)
@@ -93,7 +121,7 @@ npb_run() {   # npb_run <tag> <env...> -- <program>
     shift
     echo "[$(date +%T)] $_tag"
     # shellcheck disable=SC2086
-    timeout "${NPB_TIMEOUT:-1200}" mpiexec -launcher pbs -n "$NP" -ppn "$PPN" $_envs "$@" > "$OUT/$_tag.txt" 2>&1
+    timeout "${NPB_TIMEOUT:-1200}" mpiexec -launcher pbs -n "$NP" ${PPN:+-ppn $PPN} $_envs "$@" > "$OUT/$_tag.txt" 2>&1
     _rc=$?
     _ver=FAILED
     if [ "$KIND" = awp ]; then

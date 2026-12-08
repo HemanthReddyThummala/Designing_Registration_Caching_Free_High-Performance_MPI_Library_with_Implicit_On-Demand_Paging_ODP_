@@ -315,3 +315,17 @@ Newest entries at the bottom. Never delete old entries.
 - **Job 35324 (28, lean and timing, pinned compute00/01):** 5/5 `MPI_ODP_CHECK` PASS. Paper settings 2.18× Pin-down at 16 KB (lean 2.15×); no prefetch 1.21× (lean 1.21×), 1.00× at ≥ 2 MB. Prefetch verb = 29–47 µs per posted buffer (> 99 % of post cost); no-prefetch post 0.12–0.24 µs; lean saves ≈ 15–25 ns per post and skips 1.6–18 M empty polls; no consistent bandwidth effect. Residual +2.3 µs at 16 KB is not in the timed software steps (< 0.5 µs); unexplained.
 - New: `analysis/zsr_timing.py`, `analysis/zsr_lean_plot.py`; figures `g500_cmp_35303_35323_{time,pinned}.png`, `zsrlean_35324_latency.png`; report `reports/JOB_35323_35324_PF0_LEAN.md`. D-037 (lean kept off) and D-038 (compute07 excluded from all jobs) updated.
 - Not submitted (awaiting approval): 128-rank NPB, Graph500 SCALE 26, AWP.
+
+## 2026-12-08 (later) — next execution plan (assistant; nothing submitted)
+- The student asked for plans for: (1) a same-day Graph500 no-prefetch confirmation; (2) a faithful asynchronous prefetch investigation; (3) 128 ranks on compute00–06; (4) a final AWP recommendation. Plan: `reports/EXECUTION_PLAN_2026-12-08.md`.
+- **Job 30 prepared** (`30_g500_pf0_confirm.pbs`): `pin`, `pin_rnr1_mpl_mma`, `optimal_pf0_rnr1_mpl_mma`, SCALE 22/24, 3 interleaved repetitions, compute00–03, ≈ 60–65 min, walltime 1 h 45 min.
+- **Asynchronous prefetch (read-only desk work on the login node):**
+  - the MLNX_OFED 4.5 driver source queues the prefetch with `schedule_work()` and returns (asynchronous API); the compute nodes run 4.3, where the call behaves as blocking;
+  - the cause (H1 synchronous 4.3 vs H2 worker on the caller's CPU) is open;
+  - the `pf3` helper thread inherits the rank's core binding in application runs;
+  - proposed: a read-only diagnostic and the `pf4` variant (spare-CPU helper).
+  - `reports/ASYNC_PREFETCH_INVESTIGATION.md`, D-039.
+  - A mistyped command (`modinfo` not on PATH) printed a directory listing of the shared account's home; nothing in it was opened or used.
+- **7-node 128-rank scripts 24b–27b prepared** (19/19/18 × 5 ranks, `mpiprocs` per host).
+  - `lib_npb_run.sh`: optional `PPN=""` and a `PLACEMENT_EXPECT` start-up/placement gate. Existing scripts are unaffected (D-040).
+- **AWP:** the original is documented as unavailable; an optional time-boxed AWP-ODC-SGT attempt is proposed (`JOB22_AWP_BRIEF.md` §7).

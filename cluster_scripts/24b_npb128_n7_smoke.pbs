@@ -1,0 +1,32 @@
+#!/bin/bash
+#==============================================================================
+# 24b_npb128_n7_smoke.pbs - NPB correctness gate at 128 ranks on 7 nodes:
+#     class A, CG EP FT IS LU MG x the four paper schemes, 1 repetition
+#     (24 runs). First 7-node run of our library. ~8-12 min, walltime 30 min.
+#     Placement (D-040): 128 ranks on compute00-06 (7 whole nodes, compute07
+#     excluded, D-038): 19 ranks on compute00/01, 18 on compute02-06, from
+#     PBS_NODEFILE (mpiprocs per host; no -ppn). A start-up/placement gate
+#     (128 x hostname, 128 x osu_init Pin-down, 180 s timeout each) runs first
+#     and stops the job if the launch hangs or the per-host counts differ.
+#     MVAPICH2 default core binding (as in all earlier multi-rank runs); the
+#     gate records it (MV2_SHOW_CPU_BINDING=1).
+#     PREPARED, NOT SUBMITTED - needs approval (reports/EXECUTION_PLAN_2026-12-08.md, item 3).
+# Results: /home/student4/.pbs_route/output/odp_results/npb128n7smoke_<JOBID>/ (D-022)
+#==============================================================================
+#PBS -N odp_npb128n7s
+#PBS -q workq
+#PBS -l select=1:ncpus=20:mpiprocs=19:host=compute00+1:ncpus=20:mpiprocs=19:host=compute01+1:ncpus=20:mpiprocs=18:host=compute02+1:ncpus=20:mpiprocs=18:host=compute03+1:ncpus=20:mpiprocs=18:host=compute04+1:ncpus=20:mpiprocs=18:host=compute05+1:ncpus=20:mpiprocs=18:host=compute06
+#PBS -l place=scatter:excl
+#PBS -l walltime=00:30:00
+#PBS -j oe
+RESULTS_NAME=npb128n7smoke
+NP=128; PPN=""; CLASS=A; REPS=1
+NPB_TIMEOUT=600
+BMS="cg ep ft is lu mg"
+VARIANTS="pin explicit basic optimal"
+PLACEMENT_EXPECT="compute00:19 compute01:19 compute02:18 compute03:18 compute04:18 compute05:18 compute06:18"
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    [ -f "$cand/cluster_scripts/lib_npb_run.sh" ] && { . "$cand/cluster_scripts/lib_npb_run.sh"; exit 0; }
+done
+echo "ERROR: lib_npb_run.sh not found"; exit 1

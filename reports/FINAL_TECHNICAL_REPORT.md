@@ -114,7 +114,7 @@ The mandate named four gaps. Each one was traced to a measured cause.
 
 | Gap | Cause (evidence) | Effect | Fix (variant) |
 |---|---|---|---|
-| Optimal at 1.36–2.04× Pin-down | `ibv_exp_prefetch_mr` **blocks** on our driver. The paper treats prefetch as an asynchronous hint. | +9 µs (16 KB) to +20 µs (256 KB) per message | `pf0` or `pf3` |
+| Optimal at 1.36–2.04× Pin-down | `ibv_exp_prefetch_mr` returns only after the mapping work, as observed on our compute nodes (MLNX_OFED 4.3). The paper treats prefetch as an asynchronous hint. The 4.5 driver source queues it asynchronously; whether 4.3 maps inside the call or on the caller's CPU is open (`ASYNC_PREFETCH_INVESTIGATION.md`, D-039). | +9 µs (16 KB) to +20 µs (256 KB) per message | `pf0` or `pf3` |
 | | Extra FIN message (our early design) | +1–3 µs per message | **fixed in the default** (D-034, paper-faithful) |
 | | RNR wait 0.64 ms after receiver-side faults | 1 MB: 328 → 274 µs | `rnr1` |
 | 1 MB bump | OS invalidations (NUMA balancing scan, free/munmap) → re-fault → RNR NAK; 148–341 invalidations per run | 1.21–2.21× at 1 MB | `mpl` + `mma` → **0** invalidations, 1.01× |
@@ -264,9 +264,10 @@ The paper also reports AWP-ODC at close to Pin-down. One repetition, so this is 
 
 | Item | Reason | Class |
 |---|---|---|
-| Optimal ≈ Pin-down in the paper configuration (Fig. 11) | blocking prefetch verb on Connect-IB/MLNX_OFED 4.3; OS invalidations on a cluster with NUMA balancing on. Our variants close the gap; the algorithm is unchanged. | MM (explained) |
+| Optimal ≈ Pin-down in the paper configuration (Fig. 11) | prefetch verb effectively blocking on Connect-IB/MLNX_OFED 4.3 (call site faithful; driver-side cause open, D-039); OS invalidations on a cluster with NUMA balancing on. Our variants close the gap; the algorithm is unchanged. | MM (explained) |
 | Fig. 12b, 256 processes | cluster has 160 cores | BL |
-| 128 processes (Fig. 12a scale) | possible on the whole cluster; needs approval (64-rank runs used so far) | IM |
+| 128 processes (Fig. 12a scale) | compute07 cannot start PBS tasks (D-038); 7-node plan (18–19 ranks per node) prepared, needs approval (`EXECUTION_PLAN_2026-12-08.md`, D-040) | IM |
+| AWP-ODC (Fig. 12) | the paper's build is unavailable (no version or source); AWP-ODC-OS is a 2-D substitute (functional check only); time-boxed SCEC AWP-ODC-SGT attempt proposed (`JOB22_AWP_BRIEF.md` §7) | BL (documented) |
 | Explicit-ODP pinned memory (Fig. 13) | MVAPICH2 2.3.7 pins its buffer pools; the SC16 design is not public | MM (explained) |
 | Absolute numbers | different HCA (≈ 3× slower link), CPUs, OFED | — |
 | Vendor-supported implicit ODP | capability bit not set; it works, but undocumented | BL (documented) |

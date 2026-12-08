@@ -1,6 +1,6 @@
 # PROJECT STATE
 
-_Last updated: 2026-12-08 (assistant) — jobs 35323 (Graph500 Optimal without prefetch: 0.94–0.97× Pin-down, variant) and 35324 (lean implementation: negligible, ≈ 20 ns/post) done, `reports/JOB_35323_35324_PF0_LEAN.md`; compute07 excluded (D-038). Earlier: 2026-12-06 — "maximum faithful reproduction" mandate: paper audit (`reports/PAPER_AUDIT_CHECKLIST.md`); Optimal paper-faithful (no FIN, D-034); vbuf prefetch (D-035); application settings (D-036); NPB class A + B verified and analysed (35263, 35271, 35302); Graph500 and AWP-ODC-OS smokes correct (35269, 35274); final technical report drafted (`reports/FINAL_TECHNICAL_REPORT.md`). Main status record (history: PROGRESS_LOG.md, reasons: DECISIONS.md, consolidated context: CHATGPT_HANDOVER.md)._
+_Last updated: 2026-12-08 (assistant) — next execution plan prepared, nothing submitted (`reports/EXECUTION_PLAN_2026-12-08.md`: job 30 Graph500 pf0 confirmation; async-prefetch diagnostic + `pf4`, D-039; 7-node 128-rank jobs 24b–27b, D-040; AWP recommendation). Before that: jobs 35323 (Graph500 Optimal without prefetch: 0.94–0.97× Pin-down, variant) and 35324 (lean implementation: negligible, ≈ 20 ns/post) done, `reports/JOB_35323_35324_PF0_LEAN.md`; compute07 excluded (D-038). Earlier: 2026-12-06 — "maximum faithful reproduction" mandate: paper audit (`reports/PAPER_AUDIT_CHECKLIST.md`); Optimal paper-faithful (no FIN, D-034); vbuf prefetch (D-035); application settings (D-036); NPB class A + B verified and analysed (35263, 35271, 35302); Graph500 and AWP-ODC-OS smokes correct (35269, 35274); final technical report drafted (`reports/FINAL_TECHNICAL_REPORT.md`). Main status record (history: PROGRESS_LOG.md, reasons: DECISIONS.md, consolidated context: CHATGPT_HANDOVER.md)._
 
 ## Reproduction objective
 Reproduce and evaluate, as faithfully as our cluster allows, the HiPC 2017 paper
@@ -106,7 +106,7 @@ Legend: ✅ VERIFIED (raw output read by the assistant from the cluster) · 🟢
 ## Pending work
 1. Awaiting the student's decisions (nothing submitted):
    - done: job 29 / 35313 (**compute07 cannot start PBS tasks**, D-038), job 23b / 35323 (no-prefetch Graph500, validated, 0.94–0.97×, 1 rep), job 28 / 35324 (lean ≈ 20 ns/post, negligible; residual 16–64 KB gap not in our software steps, unexplained);
-   - possible: more repetitions of the no-prefetch Graph500 run with a same-day Pin-down reference (approval needed);
+   - **awaiting approval (plan `reports/EXECUTION_PLAN_2026-12-08.md`):** job 30 (Graph500 pf0 vs Pin-down, same day, 3 reps, compute00–03); 2a read-only prefetch diagnostic; `pf4` build + 2b micro job; 7-node jobs 24b → 25b → 26b → 27b; AWP-ODC-SGT time-boxed attempt (optional);
    - jobs 24–27: 128-rank NPB and Graph500 SCALE 26 (`reports/EXECUTION_PLANS_128_256.md`);
    - AWP: job 22 (substitute) or evaluating SCEC AWP-ODC-SGT (`reports/JOB22_AWP_BRIEF.md`).
 2. Optional (approval): 128-process runs, see `reports/SCALE_128_FEASIBILITY.md`; Graph500 `optimal_pf0_rnr1_mpl_mma` check; refresh micro-benchmarks (jobs 11/14) with the D-035 library.
@@ -118,7 +118,7 @@ Legend: ✅ VERIFIED (raw output read by the assistant from the cluster) · 🟢
 - Fig. 12b (256 processes): blocked, cluster has 160 cores.
 
 ## Exact next action
-Get the student's decisions listed in Pending work 1; meanwhile work on the slides and report.
+Get the student's approval for the plan in `reports/EXECUTION_PLAN_2026-12-08.md` (suggested order 30 → 2a → pf4 → 2b → 24b → 25b → 26b → 27b); meanwhile work on the slides and report. Scripts 24–27 (8 nodes) must not be submitted.
 
 ## Where results are
 - **Job 34026:** cluster `/home/student4/.pbs_route/output/odp_results/verbs_34026/` (95 files); laptop copy `results/verbs_34026/` (92 entries, executables excluded; uncommitted); job log `/home/student4/.pbs_route/output/student4_20261201_212155_807324595.out/.err`.

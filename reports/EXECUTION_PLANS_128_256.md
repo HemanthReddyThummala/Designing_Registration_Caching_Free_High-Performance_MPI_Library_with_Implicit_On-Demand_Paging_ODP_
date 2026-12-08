@@ -2,6 +2,11 @@
 
 _Prepared 2026-12-07 for the student's review. **Nothing here is submitted.** Each job needs explicit approval. Background figures: `SCALE_128_FEASIBILITY.md`. Job scripts are prepared under `cluster_scripts/24_…`–`27_…` so they can be reviewed before submission._
 
+## Status 2026-12-08: **superseded by the 7-node plan**
+- The 8-node scripts 24–27 must not be submitted (compute07, D-038).
+- Their 7-node replacements 24b–27b (128 ranks on compute00–06, 19/19/18/18/18/18/18 per node, start-up/placement gate) are in `EXECUTION_PLAN_2026-12-08.md` §3 (D-040).
+- Memory and run-time reasoning below still applies.
+
 ## Status 2026-12-07 (job 35313): **8-node plans blocked**
 - The start-up check found that PBS cannot spawn tasks on **compute07**. All 8-node jobs below are blocked in their current form (`JOB_35313_STARTUP_CHECK.md`, D-038).
 - **Alternative needing approval:** 128 ranks on compute00–06 (7 nodes, 18–19 ranks per node), or wait for an administrator fix and a repeated check.

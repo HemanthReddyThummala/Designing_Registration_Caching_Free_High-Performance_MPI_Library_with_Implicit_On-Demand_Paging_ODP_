@@ -1,0 +1,40 @@
+#!/bin/bash
+#==============================================================================
+# 30_g500_pf0_confirm.pbs - same-day confirmation of job 35323 (23b):
+#     Graph500 optimal_pf0_rnr1_mpl_mma against Pin-down, 3 repetitions,
+#     all variants interleaved inside each repetition (rep-major loop), so
+#     drift over the job affects every variant alike.
+#     Variants:
+#       pin                         paper-settings Pin-down (reference)
+#       pin_rnr1_mpl_mma            Pin-down with the same OS/RNR settings
+#                                   (like-for-like reference for the variant)
+#       optimal_pf0_rnr1_mpl_mma    named variant (no per-message prefetch);
+#                                   NOT the paper's Optimal
+#     Workload/settings identical to jobs 35303 and 35323: Graph500 3.0.0
+#     reference BFS, SCALE 22 and 24, edgefactor 16, 64 ranks = compute00-03
+#     x 16 (whole nodes), MV2_USE_SHMEM_COLL=0, 16 KB eager. compute07 is
+#     never used (D-038). Estimated 60-65 min (per repetition: ~20 min, from
+#     the per-run times of jobs 35303/35323); walltime 1 h 45 min.
+#     PREPARED, NOT SUBMITTED - needs the student's approval
+#     (reports/EXECUTION_PLAN_2026-12-08.md, item 1).
+# Results: /home/student4/.pbs_route/output/odp_results/g500conf_<JOBID>/ (D-022)
+#==============================================================================
+#PBS -N odp_g500conf
+#PBS -q workq
+#PBS -l select=1:ncpus=20:mpiprocs=20:host=compute00+1:ncpus=20:mpiprocs=20:host=compute01+1:ncpus=20:mpiprocs=20:host=compute02+1:ncpus=20:mpiprocs=20:host=compute03
+#PBS -l place=scatter:excl
+#PBS -l walltime=01:45:00
+#PBS -j oe
+RESULTS_NAME=g500conf
+KIND=graph500; EDGEFACTOR=16
+EXTRA_ENV="MV2_USE_SHMEM_COLL=0"
+NP=64; PPN=16; REPS=3
+NPB_TIMEOUT=900
+BMS="22 24"
+VARIANTS="pin pin_rnr1_mpl_mma optimal_pf0_rnr1_mpl_mma"
+PLACEMENT_EXPECT="compute00:16 compute01:16 compute02:16 compute03:16"
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    [ -f "$cand/cluster_scripts/lib_npb_run.sh" ] && { . "$cand/cluster_scripts/lib_npb_run.sh"; exit 0; }
+done
+echo "ERROR: lib_npb_run.sh not found"; exit 1

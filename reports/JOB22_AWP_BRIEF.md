@@ -123,3 +123,18 @@ Public candidates found (web search, repository pages read 2026-12-07; nothing d
    - Download the pinned repository commit (approval), build with gfortran, and run a 2-node smoke test in forward mode.
    - If it is correct, plan a 128-process 8 × 4 × 4 run at 512³ on the whole cluster: 8 nodes × 16 ranks, about 1 GB per rank (estimate).
    - Each step needs separate approval.
+
+## 7. Final recommendation (2026-12-08)
+- **The paper's original AWP-ODC build is documented as unavailable.** No version or source is given, and the official distribution page is unreadable.
+- **No substitute is reported as a reproduction of the paper's AWP result.** AWP-ODC-OS (2-D decomposition only; cannot run 8 × 4 × 4) stays a functional check (job 35274).
+- **Optional, time-boxed (≈ 1 working day), after the confirmation/prefetch/128-rank jobs:** SCEC AWP-ODC-SGT.
+  - It is the only verifiable public candidate that matches the paper's 8 × 4 × 4 grid and 512³ size; Fortran bindings and gfortran 4.8.5 are available.
+  - Steps:
+    1. download the pinned commit;
+    2. gfortran build, stopping if more than small documented changes are needed;
+    3. 2-node forward-mode smoke test with byte-identical receiver output across schemes;
+    4. 128 ranks on compute00–06.
+  - Each step needs approval.
+  - The result is labelled "AWP-ODC-SGT (SCEC cybershake-core, commit …), substitute"; it is never called "AWP-ODC reproduced".
+- Details: `EXECUTION_PLAN_2026-12-08.md` §4.
+
