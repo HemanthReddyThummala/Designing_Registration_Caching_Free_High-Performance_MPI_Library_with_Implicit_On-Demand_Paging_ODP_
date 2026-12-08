@@ -206,3 +206,18 @@ _Approved by the student on 2026-12-08: this read-only diagnostic only. No `pf4`
 - the blocking effect is **not** our call site and **not** a synchronous driver;
 - it is where the kernel runs the asynchronous work: on the caller's CPU.
 - The `pf4` design (Sec. 8) targets exactly this; whether it moves the work is a prediction, not tested.
+
+## 11. `pf4` implemented; micro-benchmark job 32 prepared, not submitted (2026-12-08, D-042)
+- **Patch `mpi/patches/0002-async-prefetch-helper-placement.patch`** (0001 unchanged) implements Sec. 8:
+  - `MV2_ODP_ZSR_PREFETCH=4` with `MV2_ODP_PF_PLACE=sibling|spare` and `MV2_ODP_PF_CPUS`;
+  - placement read from sysfs topology, fail-closed (abort, no fallback);
+  - per-request instrumentation (`MV2_ODP_PF_STATS`, `MV2_ODP_PF_BIND`) and the per-rank `MV2_ODP_BIND` line;
+  - queue drain at `MPI_Finalize`.
+- **pf3 in the new build:** `pf3` is instrumented only with `MV2_ODP_PF_TRACE=1`. It now also drains at finalize and counts completions under the queue mutex.
+- **Separate install** `/home/student4/BT2024105/mpi_work_pf4/install`; the validated `mpi_work/install` is unchanged.
+- **Plan, binding table, validation and estimate:** `reports/PF_MICROBENCH_PLAN.md`. Job script `cluster_scripts/32_pf_microbench.pbs`, analysis `analysis/pfbench_analyze.py`.
+- **What H2 predicts for job 32:**
+  - with `spare` (and probably `sibling`), the MPI thread's cost per prefetch point falls to roughly the enqueue cost;
+  - the helper's CPU time absorbs the call;
+  - `pf3` (helper on the rank's own CPU) does not improve on the direct call.
+  - This is a prediction, not a result.
