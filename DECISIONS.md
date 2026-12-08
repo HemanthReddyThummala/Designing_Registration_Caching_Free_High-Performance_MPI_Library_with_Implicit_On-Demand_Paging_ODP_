@@ -332,4 +332,8 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
   - the min–max decision rule is unchanged; the output marks means below the range (faster) separately;
   - script `analysis/g500_confirm_stats.py`.
 - Design and details: `reports/ASYNC_PREFETCH_INVESTIGATION.md` Sec. 8, `reports/EXECUTION_PLAN_2026-12-08.md` Sec. 1–2.
+- **Job 30 run 2026-12-08 as job 35357 (approved):** gate passed, 18/18 validated.
+  - The variant meets the rule against like-for-like Pin-down. Against paper-settings Pin-down it does not, only because it is faster at SCALE 22.
+  - **Wording decided by this result:** "Optimal without prefetch (named variant) runs Graph500 at Pin-down level within run-to-run variation". Never "faster than Pin-down".
+  - The measured core map (compute00: ranks on CPUs 0–15; unused cores 16–19 all on socket 1) confirms that `pf4 spare` is unusable at 16 ranks per node.
 

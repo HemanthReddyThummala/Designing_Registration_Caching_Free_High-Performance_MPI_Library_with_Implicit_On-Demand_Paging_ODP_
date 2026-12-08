@@ -341,3 +341,20 @@ Newest entries at the bottom. Never delete old entries.
   - new `analysis/g500_confirm_stats.py`: gate check, per-run acceptance (exit 0, validation SUCCESSFUL, 16 ranks on each of compute00–03, expected mode), three values, mean, sample SD, min–max, paired per-repetition ratios, unchanged min–max rule with below/above marked.
   - Tested on scratch copies of the job 35303/35323 files, including a failed exit, a rank on compute07 and a failed gate. On 35303 it reproduces the reported Pin-down values (0.523 s, 0.515–0.537; 1.202 s, 1.192–1.220). The test copies are not results.
 - Confirmed in the plan: job 30 requests only compute00–03, gate before measurement, validation per run, no access to other users' files/jobs. **No cluster job submitted** (last submitted: 35324).
+
+## 2026-12-08 (evening) — job 30 = 35357 (approved: "Job 30 only") (assistant)
+- Cluster repo pulled to `5262694`; `30_g500_pf0_confirm.pbs` and `lib_npb_run.sh` checksums identical to the laptop. `qsub` resolved to the wrapper.
+- Submitted once at 15:17: job **35357**, log `/home/student4/.pbs_route/output/student4_20261208_151727_255388185.out` (`.err` empty).
+  - It queued behind another job on the account that held compute01–06 (not ours; untouched), and started at 15:40 on compute00–03, all exclusive.
+  - It finished in ≈ 60 min. compute00's clock is ≈ 38 min behind the login node (noted; no effect on timings).
+- Gate: placement PASS (16 per node on compute00–03), MPI start-up PASS. 18/18 runs exit 0 and `verification=SUCCESSFUL`; every run 64 ranks, 16 per node; modes as expected. No run rejected or repeated.
+- Results:
+  - SCALE 22 means: `pin` 0.511, tuned `pin` 0.494, variant 0.501 s.
+  - SCALE 24 means: 1.177, 1.151, 1.147 s.
+  - Mean paired ratios: variant / `pin` 0.98 / 0.975; variant / tuned `pin` 1.02 / 1.00.
+  - Rule met against like-for-like Pin-down; against paper-settings Pin-down not met only because the variant is faster at SCALE 22. Conclusion: parity within variation; 35323's 0.94–0.97× not confirmed as an advantage.
+- Raw results copied to `results/g500conf_35357/` (24 files, md5 identical to the cluster, plus `pbs_job_output.txt`). The wrapper log could not be placed in the cluster folder (owned by the job account); nothing was changed there.
+- Side observations:
+  - compute00 core map: ranks on CPUs 0–15, unused 16–19 all on socket 1 (relevant to `pf4`, D-041).
+  - `OMP_NUM_THREADS=20` is set in the job environment; the Graph500 binary has no OpenMP (no symbols, no `libgomp`), so there is no effect.
+- Report `reports/JOB_35357_G500_PF0_CONFIRM.md`; final report, checklist, D-041, state and handover updated. **No other job submitted; the prefetch diagnostic waits for the student's review.**

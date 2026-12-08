@@ -19,7 +19,7 @@ We rebuilt this inside **MVAPICH2 2.3.7** (the authors' build is not public) and
 | Eager range (≤ 16 KB): implicit schemes as fast as Pin-down (Fig. 11) | **Reproduced** |
 | Optimal ≈ Pin-down for large messages (Fig. 11), paper configuration | **Not reproduced**: 1.33–2.07× Pin-down latency. Causes identified and measured (Sec. 6.3) |
 | Optimal ≈ Pin-down with our named variants (same algorithm, no blocking prefetch, OS-side settings) | 1.00–1.04× latency from 256 KB, bandwidth 0.94–0.99× |
-| Applications (Fig. 12): NPB, Graph500, AWP-ODC run correctly with all four schemes | **Correctness only.** AWP-ODC is a substitute code (AWP-ODC-OS), not the paper's. Performance (Sec. 7): paper configuration 1.0–3.0× Pin-down on NPB class B (FT 5–33×), Graph500 Basic 1.21–1.39× and Optimal 1.40–1.51×. With our named variants: NPB 0.84–1.12× (Optimal on CG 1.38×), Graph500 Basic 0.98–1.04×, Optimal pf3 1.24–1.27× and Optimal without prefetch 0.94–0.97× (1 repetition, job 35323). |
+| Applications (Fig. 12): NPB, Graph500, AWP-ODC run correctly with all four schemes | **Correctness only.** AWP-ODC is a substitute code (AWP-ODC-OS), not the paper's. Performance (Sec. 7): paper configuration 1.0–3.0× Pin-down on NPB class B (FT 5–33×), Graph500 Basic 1.21–1.39× and Optimal 1.40–1.51×. With our named variants: NPB 0.84–1.12× (Optimal on CG 1.38×), Graph500 Basic 0.98–1.04×, Optimal pf3 1.24–1.27× and Optimal without prefetch at Pin-down level within run-to-run variation (same-day confirmation, job 35357, 3 repetitions: mean paired ratio 0.98 / 0.975 vs paper-settings Pin-down and 1.02 / 1.00 vs like-for-like Pin-down). |
 | Application pinned memory (Fig. 13): Pin-down GBs vs implicit 0 | **Reproduced** for Pin-down vs implicit; Explicit-ODP differs (Sec. 7.4) |
 | 256 processes (Fig. 12b) | **Blocked**: the cluster has 160 cores |
 
@@ -248,6 +248,14 @@ Mean BFS time, ratio to Pin-down:
   - So almost all of Optimal's Graph500 gap comes from the per-message prefetch.
   - The paper-settings result (1.51× / 1.40×) remains the reproduction result.
   - Figure `figures_app/g500_cmp_35303_35323_time.png`; report `JOB_35323_35324_PF0_LEAN.md`.
+- **Same-day confirmation (job 35357, approved job 30, compute00–03, 3 interleaved repetitions):** start-up/placement gate passed; 18/18 runs validated; 16 ranks on each node in every run.
+  - BFS mean (s), mean ± SD (min–max):
+    - SCALE 22: `pin` 0.511 ± 0.009 (0.505–0.522), `pin_rnr1_mpl_mma` 0.494 ± 0.024 (0.466–0.510), variant 0.501 ± 0.032 (0.477–0.538);
+    - SCALE 24: `pin` 1.177 ± 0.036 (1.137–1.208), `pin_rnr1_mpl_mma` 1.151 ± 0.009 (1.141–1.158), variant 1.147 ± 0.026 (1.121–1.174).
+  - Mean of paired per-repetition ratios: variant / `pin` 0.98 and 0.975 (single repetitions 0.93–1.06); variant / `pin_rnr1_mpl_mma` 1.02 and 1.00 (0.95–1.15).
+  - By the pre-set rule (mean inside the reference's min–max at both SCALEs) the variant is **at Pin-down level against the like-for-like reference**. Against paper-settings Pin-down the rule is formally not met because at SCALE 22 the variant is faster than every Pin-down run.
+  - **Conclusion:** parity with Pin-down within the run-to-run variation is confirmed. The earlier "0.94–0.97×" (1 repetition) is **not** confirmed as an advantage.
+  - Report `JOB_35357_G500_PF0_CONFIRM.md`.
 - **Overhead investigation:** see `OPTIMAL_OVERHEAD_INVESTIGATION.md`. Most of Optimal's per-message cost here is the blocking prefetch verb (29–47 µs per posted buffer, > 99 % of the post cost, job 35324), which is a platform property. The faithful lean implementation (`zl`) was measured: ≈ 20 ns per post, negligible.
 
 ### 7.6 AWP-ODC-OS (job 35274 smoke; measurement job 22 **awaiting approval**)
