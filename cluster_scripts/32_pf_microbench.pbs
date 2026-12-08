@@ -1,0 +1,163 @@
+#!/bin/bash
+#==============================================================================
+# 32_pf_microbench.pbs - prefetch micro-benchmark (D-042): direct-call prefetch
+#     (paper settings) vs helper-thread prefetch with inherited (pf3), sibling
+#     and spare placement (pf4), plus Pin-down and no-prefetch references.
+#     PREPARED, NOT SUBMITTED - needs the student's explicit approval.
+#
+# Nodes: compute00 + compute01 (whole nodes, exclusive). compute07 never used.
+# MPI:   the SEPARATE build /home/student4/BT2024105/mpi_work_pf4/install
+#        (patches 0001 + 0002); the validated install mpi_work/install is not
+#        touched. All variants of this job use the same separate build.
+# Two configurations, run one after the other:
+#   C1 "1x1": 2 ranks, 1 per node; rank on CPU 2 (socket 0).
+#        pf4 spare helper -> CPU 4 (socket 0, a physical core with no rank and
+#        an idle sibling 24); pf4 sibling helper -> the other hardware thread
+#        of CPU 2 (expected 22, read from sysfs by the library).
+#        Benchmarks: osu_latency, osu_bw (1 B - 4 MB).
+#   C2 "4x2": 8 ranks, 4 per node; ranks on CPUs 0,1,2,3 (socket 0).
+#        pf4 spare helpers -> CPUs 4,5,6,7 (one unused physical core each,
+#        socket 0, siblings 24-27 idle); pf4 sibling helpers -> 20,21,22,23.
+#        Benchmarks: osu_mbw_mr, osu_multi_lat (16 KB - 4 MB; 4 pairs across
+#        the network).
+# Variants (Optimal ones all with per-message timing MV2_ODP_ZSR_TIMING=1):
+#   pin              Pin-down (reference)
+#   optimal          Implicit-ODP-Optimal, PAPER SETTINGS: direct (blocking)
+#                    prefetch call at the paper's two points = "direct call"
+#   optimal_pf0      named variant: no per-message prefetch
+#   optimal_pf3t     named variant: helper thread, inherited binding (as in all
+#                    earlier pf3 runs) + MV2_ODP_PF_TRACE=1 (instrumentation)
+#   optimal_pf4sib   NEW experimental: helper on the rank core's sibling thread
+#   optimal_pf4spare NEW experimental: helper on its own unused physical core
+# pf4 is our experimental realisation, never the paper's measured result.
+# Order: per configuration a gate (placement, topology), then one data check
+# per variant (any failure STOPS the job), then 3 repetitions with all variants
+# interleaved inside each repetition. Any failed run STOPS the job.
+# Estimated 25-35 min; walltime 1 h.
+# Results: /home/student4/.pbs_route/output/odp_results/pfbench_<JOBID>/ (D-022)
+#==============================================================================
+#PBS -N odp_pfbench
+#PBS -q workq
+#PBS -l select=1:ncpus=20:mpiprocs=20:host=compute00+1:ncpus=20:mpiprocs=20:host=compute01
+#PBS -l place=scatter:excl
+#PBS -l walltime=01:00:00
+#PBS -j oe
+
+set -u
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+MPI=/home/student4/BT2024105/mpi_work_pf4/install
+REPS=3
+REPO_ROOT=""
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    if [ -n "$cand" ] && [ -f "$cand/cluster_scripts/lib_pair.sh" ] && [ -d "$cand/mpi" ]; then
+        REPO_ROOT=$(cd "$cand" && pwd -P); break
+    fi
+done
+[ -n "$REPO_ROOT" ] || { echo "ERROR: repository not found"; exit 1; }
+cd "$REPO_ROOT" || exit 1
+echo "===== job start $(date) on $(hostname); id=$(id -un); repo=$REPO_ROOT"
+. "$REPO_ROOT/cluster_scripts/lib_pair.sh" || exit 1
+results_init pfbench || exit 1
+start_job_log
+echo "nodes: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ')"
+node_sharing_check
+case "$(sort -u "$PBS_NODEFILE" | sed 's/\..*//' | tr '\n' ' ')" in
+    "compute00 compute01 ") ;;
+    *) echo "STOPPING: expected exactly compute00 + compute01"; exit 1 ;;
+esac
+
+[ -x "$MPI/bin/mpiexec" ] || { echo "STOPPING: $MPI/bin/mpiexec not found (separate pf4 build missing)"; exit 1; }
+export PATH="$MPI/bin:$PATH"
+export LD_LIBRARY_PATH="$MPI/lib:${LD_LIBRARY_PATH:-}"
+echo "===== MPI: $(mpichversion 2>/dev/null | head -1) from $MPI"
+mpiexec -info 2>&1 | grep -i -E "Launchers available|Resource management" | tee "$OUT/hydra_info.txt"
+grep -q -w pbs "$OUT/hydra_info.txt" || { echo "STOPPING: no PBS launcher"; exit 1; }
+mkdir -p "$OUT/bin"
+mpicc -O2 -std=gnu99 -o "$OUT/bin/mpi_odp_check" mpi/tests/mpi_odp_check.c || { echo "STOPPING: compile failed"; exit 1; }
+mpicc -O2 -std=gnu99 -o "$OUT/bin/mpi_pairs_check" mpi/tests/mpi_pairs_check.c || { echo "STOPPING: compile failed"; exit 1; }
+OSU="$MPI/libexec/osu-micro-benchmarks/mpi/pt2pt"
+for b in osu_latency osu_bw osu_mbw_mr osu_multi_lat; do
+    [ -x "$OSU/$b" ] || { echo "STOPPING: $OSU/$b not installed"; exit 1; }
+done
+
+stop() { echo "STOPPING: $*"; echo "===== STOPPED $(date) ====="; exit 1; }
+
+run() {   # run <tag> <np> <ppn> <env...> -- <program and args> ; stops the job on failure
+    _tag=$1; _np=$2; _ppn=$3; shift 3
+    _envs=""
+    while [ "$1" != "--" ]; do _envs="$_envs -genv ${1%%=*} ${1#*=}"; shift; done
+    shift
+    echo "[$(date +%T)] $_tag"
+    # shellcheck disable=SC2086
+    timeout 300 mpiexec -launcher pbs -n "$_np" -ppn "$_ppn" $_envs "$@" > "$OUT/$_tag.txt" 2>&1
+    _rc=$?
+    echo "   exit=$_rc $(grep -h -E '^(MPI_ODP_CHECK|MPI_PAIRS_CHECK)' "$OUT/$_tag.txt")"
+    [ "$_rc" = 0 ] || stop "$_tag exit $_rc (see $_tag.txt)"
+}
+
+# Paper protocol split (D-032) as in jobs 35252/35324; core binding ON here
+# (needed for pf4's checks; all variants of this job use the same binding).
+COMMON="MV2_USE_RDMA_FAST_PATH=0 MV2_USE_SRQ=0 MV2_ODP_STATS=1 MV2_SHOW_ENV_INFO=0 MV2_ENABLE_AFFINITY=1 MV2_SUPPRESS_JOB_STARTUP_PERFORMANCE_WARNING=1 MV2_USE_RDMA_CM=0 MV2_USE_ZCOPY_BCAST=0 MV2_USE_ZCOPY_REDUCE=0 MV2_IBA_EAGER_THRESHOLD=16384 MV2_VBUF_TOTAL_SIZE=16384"
+VARIANTS="pin optimal optimal_pf0 optimal_pf3t optimal_pf4sib optimal_pf4spare"
+echo "variants: $VARIANTS" | tee "$OUT/variants.txt"
+
+venv() {   # venv <variant> <spare cpu list> -> ENV
+    case $1 in
+        pin)              ENV="MV2_ODP_MODE=pin MV2_RNDV_PROTOCOL=RPUT" ;;
+        optimal)          ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=RPUT MV2_ODP_ZSR=1 MV2_ODP_ZSR_TIMING=1" ;;
+        optimal_pf0)      ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=RPUT MV2_ODP_ZSR=1 MV2_ODP_ZSR_TIMING=1 MV2_ODP_ZSR_PREFETCH=0" ;;
+        optimal_pf3t)     ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=RPUT MV2_ODP_ZSR=1 MV2_ODP_ZSR_TIMING=1 MV2_ODP_ZSR_PREFETCH=3 MV2_ODP_PF_TRACE=1" ;;
+        optimal_pf4sib)   ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=RPUT MV2_ODP_ZSR=1 MV2_ODP_ZSR_TIMING=1 MV2_ODP_ZSR_PREFETCH=4 MV2_ODP_PF_PLACE=sibling" ;;
+        optimal_pf4spare) ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=RPUT MV2_ODP_ZSR=1 MV2_ODP_ZSR_TIMING=1 MV2_ODP_ZSR_PREFETCH=4 MV2_ODP_PF_PLACE=spare MV2_ODP_PF_CPUS=$2" ;;
+        *) stop "unknown variant $1" ;;
+    esac
+}
+
+for CFG in c1 c2; do
+    if [ "$CFG" = c1 ]; then NP=2; PPN=1; MAP=2; SPARE=4
+    else                     NP=8; PPN=4; MAP=0:1:2:3; SPARE=4,5,6,7; fi
+    BIND="MV2_CPU_MAPPING=$MAP"
+    echo "===== configuration $CFG: $NP ranks, $PPN per node, rank CPUs $MAP, spare helper CPUs $SPARE" | tee -a "$OUT/variants.txt"
+    # gate: placement and the CPU topology of both nodes (sysfs, read-only)
+    timeout 180 mpiexec -launcher pbs -n "$NP" -ppn "$PPN" hostname > "$OUT/${CFG}_gate_hostname.txt" 2>&1 || stop "$CFG placement gate (mpiexec)"
+    _got=$(sed 's/\..*//' "$OUT/${CFG}_gate_hostname.txt" | sort | uniq -c | awk '{ printf "%s:%s ", $2, $1 }')
+    echo "$CFG gate: got [$_got] expected [compute00:$PPN compute01:$PPN ]" | tee -a "$OUT/gate.txt"
+    [ "$_got" = "compute00:$PPN compute01:$PPN " ] || stop "$CFG placement gate"
+    if [ "$CFG" = c1 ]; then
+        timeout 60 mpiexec -launcher pbs -n 2 -ppn 1 sh -c 'h=$(hostname | sed "s/\..*//"); for c in /sys/devices/system/cpu/cpu[0-9]*; do n=${c##*cpu}; echo "$h cpu=$n pkg=$(cat $c/topology/physical_package_id 2>/dev/null) siblings=$(cat $c/topology/thread_siblings_list 2>/dev/null)"; done' \
+            > "$OUT/topology.txt" 2>&1 || stop "topology read"
+    fi
+    # one data check per variant, before any measurement of this configuration
+    for v in $VARIANTS; do
+        venv "$v" "$SPARE"
+        echo "== $CFG $v : $COMMON $BIND $ENV" >> "$OUT/variants.txt"
+        if [ "$CFG" = c1 ]; then
+            # shellcheck disable=SC2086
+            run "${CFG}_check_$v" "$NP" "$PPN" $COMMON $BIND $ENV -- "$OUT/bin/mpi_odp_check"
+            grep -q "^MPI_ODP_CHECK PASS" "$OUT/${CFG}_check_$v.txt" || stop "${CFG}_check_$v data check failed"
+        else
+            # shellcheck disable=SC2086
+            run "${CFG}_check_$v" "$NP" "$PPN" $COMMON $BIND $ENV -- "$OUT/bin/mpi_pairs_check"
+            grep -q "^MPI_PAIRS_CHECK PASS" "$OUT/${CFG}_check_$v.txt" || stop "${CFG}_check_$v data check failed"
+        fi
+    done
+    # measurements: repetitions outer, variants inner (interleaved)
+    for rep in $(seq 1 $REPS); do
+        for v in $VARIANTS; do
+            venv "$v" "$SPARE"
+            if [ "$CFG" = c1 ]; then
+                # shellcheck disable=SC2086
+                run "${CFG}_latency_${v}_r$rep" "$NP" "$PPN" $COMMON $BIND $ENV -- "$OSU/osu_latency" -m 1:4194304 -i 1000 -x 200
+                # shellcheck disable=SC2086
+                run "${CFG}_bw_${v}_r$rep" "$NP" "$PPN" $COMMON $BIND $ENV -- "$OSU/osu_bw" -m 1:4194304 -i 100 -x 10
+            else
+                # shellcheck disable=SC2086
+                run "${CFG}_mbwmr_${v}_r$rep" "$NP" "$PPN" $COMMON $BIND $ENV -- "$OSU/osu_mbw_mr" -m 16384:4194304 -i 50 -x 10
+                # shellcheck disable=SC2086
+                run "${CFG}_multilat_${v}_r$rep" "$NP" "$PPN" $COMMON $BIND $ENV -- "$OSU/osu_multi_lat" -m 16384:4194304 -i 200 -x 20
+            fi
+        done
+    done
+done
+echo "===== DONE $(date) ====="
+echo "Results folder: $OUT"

@@ -375,3 +375,17 @@ Newest entries at the bottom. Never delete old entries.
 - **Raw data:** `results/pfdiag_35368/` (binaries excluded).
 - **Report:** `reports/JOB_35368_PREFETCH_DIAG.md`. Docs and final report updated.
 - **No other job submitted.** `pf4` is not implemented. Waiting for the student's review.
+
+## 2026-12-08 (night) — `pf4` implemented, prefetch micro-benchmark prepared (assistant; nothing submitted)
+- The student accepted job 35368 and approved planning and implementing the micro-benchmark, without submission.
+- **Patch `0002-async-prefetch-helper-placement.patch`** (0001 unchanged):
+  - `pf4` with sibling/spare placement; fail-closed checks; instrumentation; drain at finalize; `MV2_ODP_BIND` per rank.
+  - Developed against the pristine MVAPICH2 files of our own build tree (copied read-only to a local scratch folder). The regenerated 0001 was identical to the committed one.
+- **Separate build** `/home/student4/BT2024105/mpi_work_pf4` (tarball copied from our `mpi_work/src`):
+  - first attempt failed to compile (`ibv_error_abort` needs a literal message; fixed with `ibv_va_error_abort`);
+  - hydra provides `MV2_COMM_WORLD_LOCAL_RANK` (not `MPI_LOCALRANKID`), now used first;
+  - second build OK, both patches applied, no warnings in our code;
+  - the original `mpi_work/install` is unchanged (library dated 2026-12-07, no `pf4` strings).
+- **New test** `mpi/tests/mpi_pairs_check.c` (compiled with the separate build on the login node in a scratch folder inside BT2024105, then removed).
+- **Job script** `cluster_scripts/32_pf_microbench.pbs`, analysis `analysis/pfbench_analyze.py` (tested on synthetic data in a local scratch folder: incomplete prefetch and wrong binding were rejected), plan `reports/PF_MICROBENCH_PLAN.md`, D-042.
+- **No job submitted.** Waiting for the student's explicit approval of the final plan.

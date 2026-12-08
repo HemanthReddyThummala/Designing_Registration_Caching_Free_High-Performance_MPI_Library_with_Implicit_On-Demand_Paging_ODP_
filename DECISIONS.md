@@ -323,6 +323,19 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
 - **Reporting:** the changed density (18–19 vs 16 per node) is documented. Only ratios to Pin-down from the same job are compared.
 - **Scripts:** 24b–27b replace 24–27, which must not be submitted (D-038).
 
+## D-042 (2026-12-08): `pf4` implemented (patch 0002, separate build); prefetch micro-benchmark planned, not submitted
+- **Approved by the student:** planning and implementing the micro-benchmark; **no submission** until the final plan is approved.
+- **Code:**
+  - `mpi/patches/0002-async-prefetch-helper-placement.patch` (0001 unchanged): `MV2_ODP_ZSR_PREFETCH=4` with `MV2_ODP_PF_PLACE=sibling|spare` and `MV2_ODP_PF_CPUS`;
+  - fail-closed binding checks; per-request instrumentation; queue drain at `MPI_Finalize`; `MV2_ODP_BIND` per rank;
+  - `MV2_ODP_PF_TRACE` instruments `pf3` only on request.
+- **Separate install** `/home/student4/BT2024105/mpi_work_pf4/install`; the validated `mpi_work/install` is unchanged.
+- **Plan:** `reports/PF_MICROBENCH_PLAN.md`, job script `cluster_scripts/32_pf_microbench.pbs`, analysis `analysis/pfbench_analyze.py`.
+  - compute00/01;
+  - C1: 1 rank per node; C2: 4 ranks per node; every spare helper on its own unused physical core;
+  - 6 variants × 3 interleaved repetitions; ≈ 22–30 min.
+- **Labelling:** `optimal` (paper settings, direct call) is the reproduction scheme. `pf0` and `pf3` are named variants. `pf4` is experimental and **never** the paper's result.
+
 ## D-041 (2026-12-08): `pf4` placement design and job 30 acceptance/statistics (revised plan, not approved yet)
 - **`pf4`: one helper thread per MPI rank**, not per node. The prefetch verb works only on the calling process's own registration and address space; a per-node helper would need a cross-process path that MLNX_OFED 4.x does not have.
 - **Two explicit placement modes:**
