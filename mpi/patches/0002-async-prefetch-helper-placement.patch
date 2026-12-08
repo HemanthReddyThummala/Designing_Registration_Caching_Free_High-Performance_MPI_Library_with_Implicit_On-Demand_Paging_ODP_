@@ -1,8 +1,24 @@
 diff --git a/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c b/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
-index bffa7cd..1dbc793 100644
+index bffa7cd..ecdfb35 100644
 --- a/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
 +++ b/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
-@@ -291,62 +291,257 @@ void mv2_odp_prefetch_vbuf_region(struct ibv_mr *mr, void *buf, size_t len)
+@@ -158,6 +158,7 @@ static unsigned long mv2_pf_async_done = 0, mv2_pf_async_dropped = 0;
+ static int mv2_zsr_prefetch = 1;
+ 
+ static void mv2_zsr_print_stats(const char *host);   /* defined with the ZSR code */
++static void mv2_odp_print_bind(const char *host);    /* defined with the prefetch helper */
+ 
+ static void mv2_odp_print_stats(void)
+ {
+@@ -191,6 +192,7 @@ static void mv2_odp_print_stats(void)
+             mv2_zsr_enabled, mv2_zsr_n_send, mv2_zsr_n_recv_posted, mv2_zsr_n_recv_done,
+             mv2_zsr_enabled ? mv2_zsr_prefetch : -1, mv2_pf_async_done, mv2_pf_async_dropped, mv2_odp_mempolicy,
+             mv2_odp_vbuf_pf_bytes >> 10, ctr);
++    mv2_odp_print_bind(host);
+     mv2_zsr_print_stats(host);
+ }
+ 
+@@ -291,62 +293,257 @@ void mv2_odp_prefetch_vbuf_region(struct ibv_mr *mr, void *buf, size_t len)
      if (mv2_odp_prefetch_range(mr, buf, len) == 0) mv2_odp_vbuf_pf_bytes += len;
  }
  
@@ -122,8 +138,8 @@ index bffa7cd..1dbc793 100644
 +    unsigned long m[MV2_PF_MASKW];
 +    int ncpu, rpkg, tpkg, rsib[8], tsib[8], nr, nt, i;
 +    char err[256];
-+    const char *lr = getenv("MPI_LOCALRANKID");
-+    if (!lr) lr = getenv("MV2_COMM_WORLD_LOCAL_RANK");
++    const char *lr = getenv("MV2_COMM_WORLD_LOCAL_RANK");   /* set by hydra (pmip_cb.c) */
++    if (!lr) lr = getenv("MPI_LOCALRANKID");
 +    mv2_pf_local_rank = lr ? atoi(lr) : -1;
 +    ncpu = mv2_pf_getmask(0, m, mv2_pf_rank_cpus, sizeof(mv2_pf_rank_cpus), &mv2_pf_rank_cpu);
 +    if (mv2_zsr_prefetch != 4) return;
@@ -142,7 +158,7 @@ index bffa7cd..1dbc793 100644
 +        char buf[512], *t;
 +        int idx = 0;
 +        if (!mv2_pf_cpus_env || mv2_pf_local_rank < 0) {
-+            snprintf(err, sizeof(err), "spare needs MV2_ODP_PF_CPUS and a local rank (MPI_LOCALRANKID)");
++            snprintf(err, sizeof(err), "spare needs MV2_ODP_PF_CPUS and a local rank (MV2_COMM_WORLD_LOCAL_RANK)");
 +        } else {
 +            snprintf(buf, sizeof(buf), "%s", mv2_pf_cpus_env);
 +            for (t = strtok(buf, ","); t; t = strtok(NULL, ","), ++idx)
@@ -166,7 +182,7 @@ index bffa7cd..1dbc793 100644
 +    if (err[0]) {
 +        char msg[400];
 +        snprintf(msg, sizeof(msg), "MV2_ODP_ZSR_PREFETCH=4 (place %s): %s", mv2_pf_place == 1 ? "sibling" : "spare", err);
-+        ibv_error_abort(GEN_EXIT_ERR, msg);
++        ibv_va_error_abort(GEN_EXIT_ERR, "%s", msg);
 +    }
 +}
  
@@ -271,7 +287,7 @@ index bffa7cd..1dbc793 100644
          pthread_cond_signal(&mv2_pfq_cv);
      } else {
          ++mv2_pf_async_dropped;
-@@ -354,12 +549,52 @@ static void mv2_odp_prefetch_async(struct ibv_mr *mr, void *buf, size_t len)
+@@ -354,12 +551,62 @@ static void mv2_odp_prefetch_async(struct ibv_mr *mr, void *buf, size_t len)
      pthread_mutex_unlock(&mv2_pfq_mx);
  }
  
@@ -294,6 +310,16 @@ index bffa7cd..1dbc793 100644
 +        usleep(100);
 +    }
 +    mv2_pf_drain_ns = mv2_pf_now(CLOCK_MONOTONIC) - t0;
++}
++
++/* MV2_ODP_STATS=1: CPU binding of the MPI thread at exit, every scheme (D-042) */
++static void mv2_odp_print_bind(const char *host)
++{
++    unsigned long m[MV2_PF_MASKW];
++    char txt[128];
++    int one = -1, n = mv2_pf_getmask(0, m, txt, sizeof(txt), &one);
++    fprintf(stderr, "MV2_ODP_BIND host=%s rank=%d pid=%d ncpus=%d cpus=%s\n", host, mv2_zsr_my_rank,
++            (int) getpid(), n, n > 0 ? txt : "?");
 +}
 +
 +static void mv2_pf_print_stats(const char *host)
@@ -326,7 +352,15 @@ index bffa7cd..1dbc793 100644
      else if (mv2_zsr_prefetch) mv2_odp_prefetch_range(mr, buf, len);
  }
  
-@@ -463,7 +698,17 @@ int mv2_zsr_init(int pg_rank, int pg_size, char *kvs_name, const int *is_smp_pee
+@@ -455,6 +702,7 @@ int mv2_zsr_init(int pg_rank, int pg_size, char *kvs_name, const int *is_smp_pee
+     char key[64], val[64];
+     int r, port;
+ 
++    mv2_zsr_my_rank = pg_rank;   /* NHPC: for the binding/prefetch logs, all modes */
+     mv2_odp_account_pinned(0);   /* VmPin sample at the end of MPI_Init (all modes) */
+     mv2_odp_ctr_snapshot();      /* node ODP / hw counters at the end of MPI_Init */
+     if (!v || !atoi(v)) return 0;
+@@ -463,7 +711,17 @@ int mv2_zsr_init(int pg_rank, int pg_size, char *kvs_name, const int *is_smp_pee
          return 0;
      }
      if ((v = getenv("MV2_ODP_ZSR_PREFETCH")) != NULL) mv2_zsr_prefetch = atoi(v);
@@ -345,7 +379,7 @@ index bffa7cd..1dbc793 100644
      if ((v = getenv("MV2_ODP_ZSR_FIN")) != NULL) mv2_zsr_fin = atoi(v) ? 1 : 0;
      if ((v = getenv("MV2_ODP_ZSR_LEAN")) != NULL) mv2_zsr_lean = atoi(v) ? 1 : 0;
      if ((v = getenv("MV2_ODP_ZSR_TIMING")) != NULL) mv2_zsr_timing = atoi(v) ? 1 : 0;
-@@ -531,9 +776,10 @@ int mv2_zsr_init(int pg_rank, int pg_size, char *kvs_name, const int *is_smp_pee
+@@ -531,9 +789,10 @@ int mv2_zsr_init(int pg_rank, int pg_size, char *kvs_name, const int *is_smp_pee
      mv2_zsr_enabled = 1;
      if (pg_rank == 0)
          fprintf(stderr, "MV2_ODP: ZSR (Implicit-ODP-Optimal) enabled, port %d, prefetch %d, "
@@ -358,7 +392,7 @@ index bffa7cd..1dbc793 100644
      return 0;
  }
  
-@@ -668,6 +914,7 @@ void mv2_zsr_sender_rts(MPIDI_VC_t *vc, MPID_Request *sreq)
+@@ -668,6 +927,7 @@ void mv2_zsr_sender_rts(MPIDI_VC_t *vc, MPID_Request *sreq)
  static void mv2_zsr_print_stats(const char *host)
  {
      if (!mv2_zsr_enabled) return;
