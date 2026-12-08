@@ -323,6 +323,12 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
 - **Reporting:** the changed density (18–19 vs 16 per node) is documented. Only ratios to Pin-down from the same job are compared.
 - **Scripts:** 24b–27b replace 24–27, which must not be submitted (D-038).
 
+## D-043 (2026-12-08): job 32 submitted once as 35379 — stopped at the first data check; not retried
+- **Approved by the student:** "approve job 32" (one submission, unchanged).
+- **The stop:** the job stopped because the script's C1 check pattern (`^MPI_ODP_CHECK PASS`) does not match the program's output (`MPI_ODP_CHECK errors=0 PASS`). The data check itself passed, with the binding as planned.
+- **Topology evidence:** compute01 has 20 logical CPUs and one hardware thread per core; compute00 has 40 and two. So `pf4sib` is impossible on compute01.
+- **No measurements.** Options A/B/C are in `reports/JOB_35379_PF_MICROBENCH_STOPPED.md`. **Waiting for the student's decision; no changes, no job.**
+
 ## D-042 (2026-12-08): `pf4` implemented (patch 0002, separate build); prefetch micro-benchmark planned, not submitted
 - **Approved by the student:** planning and implementing the micro-benchmark; **no submission** until the final plan is approved.
 - **Code:**

@@ -389,3 +389,12 @@ Newest entries at the bottom. Never delete old entries.
 - **New test** `mpi/tests/mpi_pairs_check.c` (compiled with the separate build on the login node in a scratch folder inside BT2024105, then removed).
 - **Job script** `cluster_scripts/32_pf_microbench.pbs`, analysis `analysis/pfbench_analyze.py` (tested on synthetic data in a local scratch folder: incomplete prefetch and wrong binding were rejected), plan `reports/PF_MICROBENCH_PLAN.md`, D-042.
 - **No job submitted.** Waiting for the student's explicit approval of the final plan.
+
+## 2026-12-08 (late) — job 32 submitted once as 35379; stopped at the first data check (assistant)
+- **Approval:** the student wrote "approve job 32". The cluster repo was pulled to `f1fd77b`; there were no student3 jobs in the queue. Submitted once: `/home/student4/bin/qsub cluster_scripts/32_pf_microbench.pbs` → `35379.master.local` (log `student4_20261208_192857_811757151.out`, `.err` empty).
+- **What passed:** the start-up checks (compute00 + compute01 exclusive, separate MPI build, PBS launcher, compiles, OSU binaries) and the C1 placement gate.
+- **The stop:** `c1_check_pin` passed (`MPI_ODP_CHECK errors=0 PASS`; both ranks bound to CPU 2), but the script's pattern `^MPI_ODP_CHECK PASS` did not match, so the job stopped as designed after about 2 s.
+- **Topology:** compute01 has 20 logical CPUs and no SMT; compute00 has 40.
+- **No measurements; not retried; nothing changed.**
+- **Evidence:** on the cluster, `odp_results/pfbench_35379/`; copied to `results/pfbench_35379/`.
+- **Report** `reports/JOB_35379_PF_MICROBENCH_STOPPED.md`, D-043. Waiting for the student.

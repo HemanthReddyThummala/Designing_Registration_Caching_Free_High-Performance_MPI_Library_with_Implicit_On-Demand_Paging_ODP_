@@ -221,3 +221,8 @@ _Approved by the student on 2026-12-08: this read-only diagnostic only. No `pf4`
   - the helper's CPU time absorbs the call;
   - `pf3` (helper on the rank's own CPU) does not improve on the direct call.
   - This is a prediction, not a result.
+
+## 12. Job 35379 (job 32): stopped before any measurement (2026-12-08, D-043)
+- **The stop:** the C1 data-check pattern in the script was wrong; the Pin-down data check itself passed, with both ranks bound to CPU 2 as planned.
+- **Topology:** compute01 shows 20 logical CPUs with one hardware thread per core, while compute00 shows 40 with two. `sibling` placement is therefore impossible on compute01, and the plan's "c+20 on every node" assumption was wrong.
+- **No `pf4` code path ran, and the H2 prediction of Sec. 11 remains untested.** Details: `reports/JOB_35379_PF_MICROBENCH_STOPPED.md`.
