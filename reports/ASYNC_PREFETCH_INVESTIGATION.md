@@ -1,6 +1,6 @@
 # Can the paper's asynchronous prefetch be implemented on our platform? (investigation, 2026-12-08)
 
-_Desk investigation: paper text, our code, and the installed MLNX_OFED headers, man page, kernel-module sources and module symbol table on the cluster's **login node**. All of it was read-only. No job was submitted and nothing on the system was changed. Status: **partly answered; one question needs a short read-only diagnostic job (proposed, not submitted).**_
+_Desk investigation: paper text, our code, and the installed MLNX_OFED headers, man page, kernel-module sources and module symbol table on the cluster's **login node**. All of it was read-only. No job was submitted and nothing on the system was changed. Status: **answered by job 35368 (Sec. 10): asynchronous in the 4.3 driver, work runs on the caller's CPU (H2).**_
 
 ## 1. What the paper says
 - Sec. II-D: "Prefetch operation is an **asynchronous verbs-level call** and it is a **best effort hint**. Pages pre-fetched by this verbs-level call is not guaranteed to remain resident in the memory."
@@ -186,3 +186,23 @@ _Approved by the student on 2026-12-08: this read-only diagnostic only. No `pf4`
   - `num_prefetch_pages` is device-wide and is read via sysfs, which takes some µs after return;
   - jiffies are 10 ms granularity;
   - if the kernel lacks per-thread scheduler statistics, `wait_us` is −1 and the decision rests on CPU time vs wall time and on context switches.
+
+## 10. Result of job 35368 (2026-12-08) — details in `reports/JOB_35368_PREFETCH_DIAG.md`
+**Directly observed:**
+- The compute node runs MLNX_OFED 4.3-1.0.1.0 on kernel 3.10.0-693.
+- Its `mlx5_ib` module contains `prefetch_work`, and its installed 4.3 source (same package build tag as the module) implements `mlx5_ib_prefetch_mr` as `kmalloc` + `schedule_work` + `return 0`.
+- Per call:
+  - at 1 MB, the calling thread uses 6–9 µs of CPU but takes 54–66 µs (median);
+  - it spends 49–64 µs runnable-but-waiting, with ≥ 1 involuntary context switch in 720 of 720 calls;
+  - the prefetched-page counter is complete at return.
+
+**Conclusion against Sec. 9:** H1 is rejected; H2 is supported by every criterion.
+
+**Inference, not observed:** that the task running on the caller's CPU during the wait is the kernel worker executing `prefetch_work`.
+
+**Deviation:** 4 MB was not measured (the size loop steps ×16); 1 MB decides.
+
+**Sec. 4 is answered:**
+- the blocking effect is **not** our call site and **not** a synchronous driver;
+- it is where the kernel runs the asynchronous work: on the caller's CPU.
+- The `pf4` design (Sec. 8) targets exactly this; whether it moves the work is a prediction, not tested.

@@ -1,6 +1,6 @@
 # PROJECT STATE
 
-_Last updated: 2026-12-08 (assistant) — job 30 = 35357 run and analysed (Graph500 no-prefetch confirmation, `reports/JOB_35357_G500_PF0_CONFIRM.md`); waiting for the student's review before any further job. Earlier the same day: revised plan (D-041), plan `reports/EXECUTION_PLAN_2026-12-08.md`._
+_Last updated: 2026-12-08 (assistant) — job 31 = 35368 (read-only async-prefetch diagnostic): 4.3 driver asynchronous, work runs on the caller's CPU (H2); waiting for the student's review. Before: job 30 = 35357 (Graph500 no-prefetch confirmation, accepted)._
 
 ## Reproduction objective
 Reproduce and evaluate, as faithfully as our cluster allows, the HiPC 2017 paper
@@ -118,7 +118,7 @@ Legend: ✅ VERIFIED (raw output read by the assistant from the cluster) · 🟢
 - Fig. 12b (256 processes): blocked, cluster has 160 cores.
 
 ## Exact next action
-**Job 30 done (job 35357, 2026-12-08):** 18/18 validated; Optimal without prefetch at Pin-down level within run-to-run variation (`reports/JOB_35357_G500_PF0_CONFIRM.md`). **Do not proceed to the prefetch diagnostic (2a) or any other job until the student has reviewed these results and approves the next job.** Earlier: the plan in `reports/EXECUTION_PLAN_2026-12-08.md` was revised on 2026-12-08 after the student's review (D-041): job 30 acceptance and statistics (`analysis/g500_confirm_stats.py`), and the `pf4` placement design (`ASYNC_PREFETCH_INVESTIGATION.md` Sec. 8; `pf4` not implemented). **Wait for the student's separate explicit approval of job 30**; nothing is submitted until then (suggested order 30 → 2a → pf4 → 2b → 24b → 25b → 26b → 27b); meanwhile work on the slides and report. Scripts 24–27 (8 nodes) must not be submitted.
+**Job 30 done (job 35357, 2026-12-08):** 18/18 validated; Optimal without prefetch at Pin-down level within run-to-run variation (`reports/JOB_35357_G500_PF0_CONFIRM.md`). Job 35357 reviewed and accepted by the student. **Prefetch diagnostic (job 31 = 35368) done 2026-12-08:** H1 rejected, H2 supported (`reports/JOB_35368_PREFETCH_DIAG.md`). **Stop: no further job (no `pf4`, no micro-benchmark, no NPB/Graph500) until the student reviews job 35368.** Earlier: the plan in `reports/EXECUTION_PLAN_2026-12-08.md` was revised on 2026-12-08 after the student's review (D-041): job 30 acceptance and statistics (`analysis/g500_confirm_stats.py`), and the `pf4` placement design (`ASYNC_PREFETCH_INVESTIGATION.md` Sec. 8; `pf4` not implemented). **Wait for the student's separate explicit approval of job 30**; nothing is submitted until then (suggested order 30 → 2a → pf4 → 2b → 24b → 25b → 26b → 27b); meanwhile work on the slides and report. Scripts 24–27 (8 nodes) must not be submitted.
 
 ## Where results are
 - **Job 34026:** cluster `/home/student4/.pbs_route/output/odp_results/verbs_34026/` (95 files); laptop copy `results/verbs_34026/` (92 entries, executables excluded; uncommitted); job log `/home/student4/.pbs_route/output/student4_20261201_212155_807324595.out/.err`.

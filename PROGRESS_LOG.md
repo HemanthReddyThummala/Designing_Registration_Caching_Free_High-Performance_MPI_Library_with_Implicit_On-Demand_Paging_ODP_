@@ -358,3 +358,20 @@ Newest entries at the bottom. Never delete old entries.
   - compute00 core map: ranks on CPUs 0–15, unused 16–19 all on socket 1 (relevant to `pf4`, D-041).
   - `OMP_NUM_THREADS=20` is set in the job environment; the Graph500 binary has no OpenMP (no symbols, no `libgomp`), so there is no effect.
 - Report `reports/JOB_35357_G500_PF0_CONFIRM.md`; final report, checklist, D-041, state and handover updated. **No other job submitted; the prefetch diagnostic waits for the student's review.**
+
+## 2026-12-08 (evening) — job 31 = 35368, read-only async-prefetch diagnostic (approved) (assistant)
+- The student accepted job 35357 and approved only the read-only diagnostic of D-039.
+- **New code:** `src/prefetch_diag.c` (new program; existing tests unchanged), `build.sh` builds it too, `cluster_scripts/31_prefetch_async_diag.pbs`. The interpretation table was fixed before the run (`ASYNC_PREFETCH_INVESTIGATION.md` Sec. 9, commit `4678294`).
+- **Test build:** compiled without warnings on the login node in a scratch folder inside BT2024105, which was then removed.
+- **Submitted once:** job **35368** at 17:04 (login clock). Ran at once on compute00 (exclusive), 12 s; `.err` empty; 720 of 720 calls returned 0. Log `/home/student4/.pbs_route/output/student4_20261208_170427_312408928.out`.
+- **Facts:**
+  - OFED 4.3-1.0.1.0, kernel 3.10.0-693;
+  - module symbols `prefetch_work`, `mlx5_ib_prefetch_mr`; no `mlx5_ib_odp_async_prefetch_init`;
+  - installed 4.3 source: `mlx5_ib_prefetch_mr` = `kmalloc` + `schedule_work` + `return 0`;
+  - at 1 MB: CPU 6–9 µs, wall 54–66 µs, run-queue wait 49–64 µs, 1 involuntary switch per call, page counter complete at return.
+- **Conclusion:** H1 rejected; H2 supported. The pre-empting task's identity is inferred, not observed.
+- **Deviation:** 4 MB was not measured (size loop ×16).
+- **Open observation:** the other 39 CPUs of compute00 showed heavy kernel time during the job (≈ 2 300–2 600 jiffies per ≈ 1 s block), cause not investigated.
+- **Raw data:** `results/pfdiag_35368/` (binaries excluded).
+- **Report:** `reports/JOB_35368_PREFETCH_DIAG.md`. Docs and final report updated.
+- **No other job submitted.** `pf4` is not implemented. Waiting for the student's review.

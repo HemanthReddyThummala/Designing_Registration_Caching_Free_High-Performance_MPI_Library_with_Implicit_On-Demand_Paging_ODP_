@@ -308,6 +308,13 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
 - **`pf3` weakness:** in application runs (MVAPICH2 core binding on), the helper thread inherits the rank's single core. Earlier `pf3` application results are interpreted with that caveat.
 - **Proposed `pf4`** (named variant, default off, not built yet): `pf3` with the helper bound to a spare CPU. It is labelled "our realisation of the paper's asynchronous call" and its CPU use is reported.
 - **Proposed read-only diagnostic job** to separate H1 and H2.
+- **Result, job 35368 (2026-12-08, approved):**
+  - **H1 rejected, H2 supported.** The 4.3 source and module queue the prefetch (`schedule_work`).
+  - At 1 MB the caller uses 6–9 µs CPU of a 54–66 µs call, waits 49–64 µs runnable, with 1 involuntary switch per call (720 of 720), and the pages are mapped at return.
+  - **Report wording from now on:** "asynchronous in the driver, but the kernel runs the work on the caller's CPU and pre-empts it, so the caller waits".
+  - The identity of the pre-empting task (the worker) is inferred, not observed.
+  - `pf1` unchanged; `pf4` still not implemented (needs separate approval).
+  - `JOB_35368_PREFETCH_DIAG.md`.
 - All of the above needs approval. Report: `reports/ASYNC_PREFETCH_INVESTIGATION.md`.
 
 ## D-040 (2026-12-08): 128 ranks on 7 nodes (proposal, not approved yet)

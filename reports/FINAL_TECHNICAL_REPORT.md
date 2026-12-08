@@ -114,7 +114,7 @@ The mandate named four gaps. Each one was traced to a measured cause.
 
 | Gap | Cause (evidence) | Effect | Fix (variant) |
 |---|---|---|---|
-| Optimal at 1.36–2.04× Pin-down | `ibv_exp_prefetch_mr` returns only after the mapping work, as observed on our compute nodes (MLNX_OFED 4.3). The paper treats prefetch as an asynchronous hint. The 4.5 driver source queues it asynchronously; whether 4.3 maps inside the call or on the caller's CPU is open (`ASYNC_PREFETCH_INVESTIGATION.md`, D-039). | +9 µs (16 KB) to +20 µs (256 KB) per message | `pf0` or `pf3` |
+| Optimal at 1.36–2.04× Pin-down | `ibv_exp_prefetch_mr` returns only after the mapping work, as observed on our compute nodes (MLNX_OFED 4.3). The paper treats prefetch as an asynchronous hint. The 4.3 driver on the compute nodes is asynchronous too: it queues the work with `schedule_work()` (source and module checked, job 35368). But the kernel runs that work on the **caller's own CPU** and pre-empts the caller, so the caller waits for it. At 1 MB the calling thread uses only 6–9 µs of CPU, but waits 49–64 µs runnable, with one involuntary context switch per call (H2 supported, H1 rejected; `JOB_35368_PREFETCH_DIAG.md`, D-039). | +9 µs (16 KB) to +20 µs (256 KB) per message | `pf0` or `pf3` |
 | | Extra FIN message (our early design) | +1–3 µs per message | **fixed in the default** (D-034, paper-faithful) |
 | | RNR wait 0.64 ms after receiver-side faults | 1 MB: 328 → 274 µs | `rnr1` |
 | 1 MB bump | OS invalidations (NUMA balancing scan, free/munmap) → re-fault → RNR NAK; 148–341 invalidations per run | 1.21–2.21× at 1 MB | `mpl` + `mma` → **0** invalidations, 1.01× |
