@@ -398,3 +398,14 @@ Newest entries at the bottom. Never delete old entries.
 - **No measurements; not retried; nothing changed.**
 - **Evidence:** on the cluster, `odp_results/pfbench_35379/`; copied to `results/pfbench_35379/`.
 - **Report** `reports/JOB_35379_PF_MICROBENCH_STOPPED.md`, D-043. Waiting for the student.
+
+## 2026-12-09 — completion audit and extension research (assistant; nothing implemented or submitted)
+- **Student's new goal:** the maximum faithful reproduction, then measurable extensions, as two separate parts; Git separation through a freeze tag and an extension branch.
+- **Audit:** status documents, checklist, final report and job reports checked against the `results/` folders. Job 35259's raw files were re-read for the Basic vs Optimal mid-size comparison.
+- **New documents:**
+  - `reports/REPRODUCTION_COMPLETION_AUDIT.md`: completion criterion; completed, required (A1–A6) and optional items;
+  - `reports/EXTENSION_RESEARCH_ROADMAP.md`: literature review of about 20 verified papers, extensions E1–E5, ranking and phases A–F.
+- **Decision:** D-044.
+- **Noted for the student:**
+  - the repository's main branch is `master`;
+  - patch 0002 (`pf4`) and the job-32 files are on `master` under earlier approvals, and need a decision before the freeze.

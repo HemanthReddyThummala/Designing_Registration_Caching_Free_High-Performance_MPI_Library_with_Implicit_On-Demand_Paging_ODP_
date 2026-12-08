@@ -46,6 +46,9 @@ Evidence: job reports in `reports/`, decisions in `DECISIONS.md`.
 | Invalidations (OS reclaims/moves pages) | **R** (observed, cause found) | NUMA balancing on (job 34029) → ~1 invalidation/s; free()/munmap → tens of thousands in NPB FT. Per-process fixes, no kernel change: `mpl` + `mma` → **0** invalidations in the micro runs (job 35262). |
 | Fewer page faults with Optimal than Basic (Sec. V-C) | **R** (micro) | Job 35253 bandwidth run: Basic 6 402 vs Optimal 719 faults. Application level: NPB counters (jobs 35255/35263). |
 
+## B2. Completion criterion (2026-12-09, D-044)
+The completion criterion and the list of remaining essential items (A1–A6) are in `reports/REPRODUCTION_COMPLETION_AUDIT.md`. The `pf4` / job 32 work is optional and does not block the freeze.
+
 ## C. Open gaps (cycle: identify → classify → fix → check → measure → compare)
 
 | # | Gap | Status (2026-12-05 night) |

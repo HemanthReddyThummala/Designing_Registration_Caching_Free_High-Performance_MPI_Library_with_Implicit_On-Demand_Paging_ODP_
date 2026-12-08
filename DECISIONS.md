@@ -323,6 +323,25 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
 - **Reporting:** the changed density (18–19 vs 16 per node) is documented. Only ratios to Pin-down from the same job are compared.
 - **Scripts:** 24b–27b replace 24–27, which must not be submitted (D-038).
 
+## D-044 (2026-12-09): reproduction completion criterion; extensions only after a tagged freeze, on a separate branch
+- **Student's goal:** complete the faithful reproduction, then add performance extensions, presented as two separate parts.
+- **Completion criterion and remaining essential work:** `reports/REPRODUCTION_COMPLETION_AUDIT.md`.
+  - A1: frozen-build Fig. 11 baseline;
+  - A2/A3: NPB at 128 ranks;
+  - A4: Graph500 SCALE 26 at 128 ranks;
+  - A5: AWP status recorded as BL;
+  - A6: final report.
+  - Job 32 / `pf4` and AWP-ODC-SGT are optional and do not block the freeze.
+- **Literature review, ranking and roadmap:** `reports/EXTENSION_RESEARCH_ROADMAP.md`.
+  - Recommended: **E1 residency-aware prefetch elision** first, then **E2 adaptive copy/zero-copy rendezvous**; `pf4` only as a side study.
+- **Git:**
+  - the reproduction stays on `master` (the repository's main branch);
+  - freeze tag `reproduction-baseline-v1`;
+  - extensions only on `extension/performance-improvements`, created from the tag, with a separate install `mpi_work_ext`, separate result folders and separate reports;
+  - every extension setting is default-off and labelled "extension, not in the paper".
+- **Open decision for the student:** whether patch 0002 and the job-32 files leave `master` before the tag (audit §2.4).
+- **Nothing implemented or submitted.**
+
 ## D-043 (2026-12-08): job 32 submitted once as 35379 — stopped at the first data check; not retried
 - **Approved by the student:** "approve job 32" (one submission, unchanged).
 - **The stop:** the job stopped because the script's C1 check pattern (`^MPI_ODP_CHECK PASS`) does not match the program's output (`MPI_ODP_CHECK errors=0 PASS`). The data check itself passed, with the binding as planned.
