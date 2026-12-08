@@ -409,3 +409,17 @@ Newest entries at the bottom. Never delete old entries.
 - **Noted for the student:**
   - the repository's main branch is `master`;
   - patch 0002 (`pf4`) and the job-32 files are on `master` under earlier approvals, and need a decision before the freeze.
+
+## 2026-12-09 (later) — A1 prepared, Git cleanup planned, E1 correctness notes (assistant; nothing submitted, nothing implemented)
+- **Provenance of `mpi_work/install` (read-only, login node):**
+  - only patch 0001 was applied;
+  - all 10 patched source files are md5-identical to 0001 at `3510b11` (unchanged up to `HEAD`);
+  - libmpi was built 2026-12-07 22:13, md5 `576b17f3…`; it has the lean/timing strings and no `pf4` strings; the build log has 6 warnings and no errors.
+- **A1:** `cluster_scripts/33_fig11_baseline.pbs` (`sh -n` OK) and `analysis/fig11_baseline_stats.py`.
+  - The analysis was tested on copies of job 35259's files in a local scratch folder.
+  - Valid data: 24/24 accepted. Each of 4 injected faults was rejected.
+  - The paper ratios match the text: Basic 1.27× / 1.52×, Optimal 0.99× / 1.00×.
+  - Plan: `reports/A1_FIG11_BASELINE_PLAN.md`.
+- **Git cleanup plan:** `reports/GIT_CLEANUP_PLAN.md`. Finding: `build_mvapich2.sh` applies every patch, so a rebuild from today's `master` would include 0002.
+- **E1 correctness notes:** `reports/E1_CORRECTNESS_NOTES.md`. Read in MVAPICH2's own source: the `munmap`/`sbrk` hooks, `rnr_retry = 7`, and no `madvise`/`mremap` in its allocator.
+- **D-045.** Waiting for the student's approval of A1.

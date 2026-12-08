@@ -323,6 +323,23 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
 - **Reporting:** the changed density (18–19 vs 16 per node) is documented. Only ratios to Pin-down from the same job are compared.
 - **Scripts:** 24b–27b replace 24–27, which must not be submitted (D-038).
 
+## D-045 (2026-12-09): A1 prepared (not submitted); Git cleanup and E1 correctness planned
+- **Student's decisions:** agrees with the completion criteria, the three Git decisions (move `pf4` off `master` before the tag, `master` = main branch, diagnostic variants stay) and the E1 → E2 order.
+- **A1 prepared:** `cluster_scripts/33_fig11_baseline.pbs`, `analysis/fig11_baseline_stats.py`, `reports/A1_FIG11_BASELINE_PLAN.md`.
+  - validated install only: md5-checked, patch 0001 at `3510b11`, source verified file by file;
+  - 4 paper schemes, paper settings, compute00 + compute01;
+  - 3 repetitions in rotated order; the job stops on any failure.
+  - **Not submitted.**
+- **Git cleanup plan:** `reports/GIT_CLEANUP_PLAN.md`.
+  - Six files from commits `c1690e0`, `da85aae`, `b77bf1e`, `cd3b66a`.
+  - The method: a safety tag `pf4-snapshot-2026-12-08` first, then a normal `git rm` commit; no history rewrite.
+  - It is required because `build_mvapich2.sh` applies every patch in `mpi/patches/`.
+  - **Not performed.**
+- **E1 correctness notes:** `reports/E1_CORRECTNESS_NOTES.md`.
+  - Skipping a prefetch cannot affect data correctness: implicit MR, `rnr_retry = 7`, and the `pf0` evidence.
+  - MVAPICH2's `munmap`/`sbrk` hooks are not enough to know that pages are still resident; the node ODP invalidation counter is the proposed signal, still to be verified.
+  - **Not implemented.**
+
 ## D-044 (2026-12-09): reproduction completion criterion; extensions only after a tagged freeze, on a separate branch
 - **Student's goal:** complete the faithful reproduction, then add performance extensions, presented as two separate parts.
 - **Completion criterion and remaining essential work:** `reports/REPRODUCTION_COMPLETION_AUDIT.md`.

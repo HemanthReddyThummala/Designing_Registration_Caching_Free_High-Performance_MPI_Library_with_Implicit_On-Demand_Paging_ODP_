@@ -183,6 +183,8 @@ Every source below was found and checked on 2026-12-09 through its publisher pag
 
 **Difficulty:** medium (≈ 1–1.5 weeks including tests).
 
+**Correctness requirements of E1** (memory-region lifecycle, buffer reuse, reclamation, invalidation): `reports/E1_CORRECTNESS_NOTES.md` (D-045).
+
 ### E2: Adaptive copy/zero-copy rendezvous ("Implicit-ODP-Adaptive")
 **Idea:** per message, choose Basic (copy over the implicit key) below a threshold T and Optimal (zero-copy) above it.
 - **Static version:** T from a start-up calibration, Subramoni-style.

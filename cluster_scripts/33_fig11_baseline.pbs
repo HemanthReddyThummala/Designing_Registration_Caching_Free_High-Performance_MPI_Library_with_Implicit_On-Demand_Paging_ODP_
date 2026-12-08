@@ -1,0 +1,133 @@
+#!/bin/bash
+#==============================================================================
+# 33_fig11_baseline.pbs - A1: final Fig. 11 baseline of the frozen reproduction
+#     (REPRODUCTION_COMPLETION_AUDIT.md A1, D-045). PREPARED, NOT SUBMITTED -
+#     needs the student's explicit approval.
+#
+# What:  OSU latency and bandwidth, 1 B - 4 MB, the FOUR PAPER SCHEMES in their
+#        paper settings only (no named variants, no extensions):
+#          pin       Pin-down              MV2_ODP_MODE=pin      RPUT
+#          explicit  Explicit-ODP          MV2_ODP_MODE=explicit RPUT
+#          basic     Implicit-ODP-Basic    MV2_ODP_MODE=implicit R3
+#          optimal   Implicit-ODP-Optimal  MV2_ODP_MODE=implicit RPUT ZSR=1
+#                    (paper prefetch at RTS/CTS = default prefetch mode 1,
+#                     paper completion without FIN = default, lean/timing off)
+#        Common settings exactly as in jobs 35259/35262/35324 (16 KB eager
+#        split D-032, no RDMA fast path, no SRQ, binding off as before).
+# MPI:   the VALIDATED install /home/student4/BT2024105/mpi_work/install
+#        (MVAPICH2 2.3.7 + patch 0001 at commit 3510b11, built 2026-12-07
+#        22:13); the job STOPS unless libmpi's md5 is the recorded one.
+#        The separate pf4 build (mpi_work_pf4) is NOT used.
+# Nodes: compute00 + compute01, whole nodes, exclusive, 1 rank per node
+#        (same pair as jobs 35252/35262/35324). compute07 never used.
+# Order: 1 data check per scheme (STOP on any failure), then 3 repetitions;
+#        inside each repetition every scheme runs latency then bandwidth; the
+#        scheme order is rotated per repetition (r1 pin-explicit-basic-optimal,
+#        r2 explicit-basic-optimal-pin, r3 basic-optimal-pin-explicit) so no
+#        scheme always runs first or last. Any non-zero exit STOPS the job.
+# Estimate: 8-12 min (job 35259: 6 s latency + 15 s bandwidth per run);
+#           walltime 30 min.
+# Results: /home/student4/.pbs_route/output/odp_results/fig11base_<JOBID>/
+# Analysis: analysis/fig11_baseline_stats.py <results folder>
+#==============================================================================
+#PBS -N odp_fig11base
+#PBS -q workq
+#PBS -l select=1:ncpus=20:mpiprocs=20:host=compute00+1:ncpus=20:mpiprocs=20:host=compute01
+#PBS -l place=scatter:excl
+#PBS -l walltime=00:30:00
+#PBS -j oe
+
+set -u
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+MPI=/home/student4/BT2024105/mpi_work/install
+LIBMPI_MD5=576b17f3411046ad5968bd711d72b941
+REPS=3
+REPO_ROOT=""
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    if [ -n "$cand" ] && [ -f "$cand/cluster_scripts/lib_pair.sh" ] && [ -d "$cand/mpi" ]; then
+        REPO_ROOT=$(cd "$cand" && pwd -P); break
+    fi
+done
+[ -n "$REPO_ROOT" ] || { echo "ERROR: repository not found"; exit 1; }
+cd "$REPO_ROOT" || exit 1
+echo "===== job start $(date) on $(hostname); id=$(id -un); repo=$REPO_ROOT"
+. "$REPO_ROOT/cluster_scripts/lib_pair.sh" || exit 1
+results_init fig11base || exit 1
+start_job_log
+stop() { echo "STOPPING: $*"; echo "===== STOPPED $(date) ====="; exit 1; }
+
+echo "nodes: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ')"
+node_sharing_check
+case "$(sort -u "$PBS_NODEFILE" | sed 's/\..*//' | tr '\n' ' ')" in
+    "compute00 compute01 ") ;;
+    *) stop "expected exactly compute00 + compute01" ;;
+esac
+
+# provenance: the validated install, unchanged since 2026-12-07
+[ -x "$MPI/bin/mpiexec" ] || stop "$MPI/bin/mpiexec not found"
+_md5=$(md5sum "$MPI/lib/libmpi.so.12.1.1" | cut -c1-32)
+echo "libmpi md5: $_md5 (expected $LIBMPI_MD5)" | tee "$OUT/provenance.txt"
+[ "$_md5" = "$LIBMPI_MD5" ] || stop "libmpi is not the validated build"
+ls -l --time-style=full-iso "$MPI/lib/libmpi.so.12.1.1" >> "$OUT/provenance.txt"
+echo "repo commit: $(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null)" >> "$OUT/provenance.txt"
+echo "patch 0001 md5: $(md5sum mpi/patches/0001-odp-registration-modes.patch | cut -c1-32)" >> "$OUT/provenance.txt"
+export PATH="$MPI/bin:$PATH"
+export LD_LIBRARY_PATH="$MPI/lib:${LD_LIBRARY_PATH:-}"
+echo "===== MPI: $(mpichversion 2>/dev/null | head -1) from $MPI"
+mpiexec -info 2>&1 | grep -i -E "Launchers available|Resource management" | tee "$OUT/hydra_info.txt"
+grep -q -w pbs "$OUT/hydra_info.txt" || stop "no PBS launcher"
+mkdir -p "$OUT/bin"
+mpicc -O2 -std=gnu99 -o "$OUT/bin/mpi_odp_check" mpi/tests/mpi_odp_check.c || stop "compile failed"
+OSU="$MPI/libexec/osu-micro-benchmarks/mpi/pt2pt"
+[ -x "$OSU/osu_latency" ] && [ -x "$OSU/osu_bw" ] || stop "OSU benchmarks not installed"
+
+run() {   # run <tag> <env...> -- <program and args> ; stops the job on failure
+    _tag=$1; shift
+    _envs=""
+    while [ "$1" != "--" ]; do _envs="$_envs -genv ${1%%=*} ${1#*=}"; shift; done
+    shift
+    echo "[$(date +%T)] $_tag"
+    # shellcheck disable=SC2086
+    timeout 300 mpiexec -launcher pbs -n 2 -ppn 1 $_envs "$@" > "$OUT/$_tag.txt" 2>&1
+    _rc=$?
+    echo "   exit=$_rc $(grep -h -E '^MPI_ODP_CHECK errors' "$OUT/$_tag.txt")"
+    [ "$_rc" = 0 ] || stop "$_tag exit $_rc (see $_tag.txt)"
+}
+
+# Paper protocol split (D-032) - identical to jobs 35259/35262/35324
+COMMON="MV2_USE_RDMA_FAST_PATH=0 MV2_USE_SRQ=0 MV2_ODP_STATS=1 MV2_SHOW_ENV_INFO=0 MV2_ENABLE_AFFINITY=0 MV2_SUPPRESS_JOB_STARTUP_PERFORMANCE_WARNING=1 MV2_USE_RDMA_CM=0 MV2_USE_ZCOPY_BCAST=0 MV2_USE_ZCOPY_REDUCE=0 MV2_IBA_EAGER_THRESHOLD=16384 MV2_VBUF_TOTAL_SIZE=16384"
+senv() {   # paper settings only
+    case $1 in
+        pin)      ENV="MV2_ODP_MODE=pin MV2_RNDV_PROTOCOL=RPUT" ;;
+        explicit) ENV="MV2_ODP_MODE=explicit MV2_RNDV_PROTOCOL=RPUT" ;;
+        basic)    ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=R3" ;;
+        optimal)  ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=RPUT MV2_ODP_ZSR=1" ;;
+        *) stop "unknown scheme $1" ;;
+    esac
+}
+SCHEMES="pin explicit basic optimal"
+echo "schemes: $SCHEMES; common: $COMMON" > "$OUT/variants.txt"
+for s in $SCHEMES; do senv "$s"; echo "== $s : $ENV" >> "$OUT/variants.txt"; done
+
+# 1. data check per scheme, before any measurement
+for s in $SCHEMES; do
+    senv "$s"
+    # shellcheck disable=SC2086
+    run "check_$s" $COMMON $ENV -- "$OUT/bin/mpi_odp_check"
+    grep -q "^MPI_ODP_CHECK errors=0 PASS" "$OUT/check_$s.txt" || stop "check_$s data check failed"
+done
+
+# 2. measurements: 3 repetitions, scheme order rotated per repetition
+for rep in $(seq 1 $REPS); do
+    case $rep in 1) ORDER="pin explicit basic optimal" ;; 2) ORDER="explicit basic optimal pin" ;; *) ORDER="basic optimal pin explicit" ;; esac
+    echo "repetition $rep order: $ORDER" | tee -a "$OUT/variants.txt"
+    for s in $ORDER; do
+        senv "$s"
+        # shellcheck disable=SC2086
+        run "latency_${s}_r$rep" $COMMON $ENV -- "$OSU/osu_latency" -m 1:4194304 -i 1000 -x 200
+        # shellcheck disable=SC2086
+        run "bw_${s}_r$rep"      $COMMON $ENV -- "$OSU/osu_bw" -m 1:4194304 -i 100 -x 10
+    done
+done
+echo "===== DONE $(date) ====="
+echo "Results folder: $OUT"
