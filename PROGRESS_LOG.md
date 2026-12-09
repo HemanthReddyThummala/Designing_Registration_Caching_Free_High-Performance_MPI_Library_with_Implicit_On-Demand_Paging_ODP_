@@ -476,3 +476,7 @@ Newest entries at the bottom. Never delete old entries.
 - Fixed inconsistencies in the A1 job report, `PAPER_AUDIT_CHECKLIST.md` and the report (Fig. 11 ordering wording, small-message ranges, B2, Fig. 12a, AWP).
 - Updated PROJECT_STATE, CHATGPT_HANDOVER, DECISIONS (D-050). A2 job 35505 still queued; A3 prepared; A4 not prepared. Nothing submitted.
 
+## 2026-12-10 — A2 job deleted; A4 prepared offline (assistant)
+- PBS trace: job 35505 was deleted at 02:20:51 by `student3@master.local` before it ever ran. No results. Not resubmitted; reported to the student.
+- A4: `cluster_scripts/36_g500_s26_calib.pbs`, `37_g500_s26_measure.pbs`, `reports/A4_G500_SCALE26_PLAN.md` (D-051). Offline tests: `sh -n`, `bash --posix -n`; the Graph500 check function against real SCALE 24 outputs (pass, wrong-mode stop, wrong-SCALE stop); calibration awk on synthetic data; GNU time 1.7 `%M` checked on the login node (400 MB allocation → 416 MB). Drafts 26/26b/27/27b marked superseded. Nothing submitted.
+

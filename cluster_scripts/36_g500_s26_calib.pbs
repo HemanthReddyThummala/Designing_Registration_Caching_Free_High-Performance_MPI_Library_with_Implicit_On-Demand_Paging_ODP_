@@ -1,0 +1,292 @@
+#!/bin/sh
+#==============================================================================
+# 36_g500_s26_calib.pbs - A4 CALIBRATION (not a final result): Graph500 SCALE 26,
+#     edge factor 16, 128 ranks, ONE Pin-down run, to establish memory use and
+#     run time at the paper's problem size before the measurement job 37.
+#     PREPARED, NOT SUBMITTED - needs the student's explicit approval.
+#
+# What it does: the A2/A3 gates unchanged (allocation 19+19+18x5 on compute00-06,
+#   compute07 never; libmpi md5; Graph500 binary md5; inherited-environment guard;
+#   node facts incl. CPU sets; 128 x hostname; 128 x osu_init; 128 x mpi_rank_map per
+#   scheme), plus two resource gates (every node MemAvailable >= 100 GB; >= 5 GB free
+#   disk), then ONE run: graph500_reference_bfs 26 16, Pin-down, paper settings,
+#   MV2_USE_SHMEM_COLL=0 (D-036, as in jobs 35303-35357), wrapped by a per-rank
+#   /usr/bin/time that records the peak resident set size of every rank.
+# Output: calib_memory.txt (per-rank max and per-node sum of peak RSS), calib_time.txt
+#   (run time, suggested walltime for job 37) and calib_verdict.txt (GO / NO_GO).
+#   NO_GO if any node's summed peak RSS exceeds 48 GB (38 % of the 125 GB per node).
+#   The calibration run is NOT a result of the reproduction and is not used in the
+#   comparison tables; it may be quoted only as a separate calibration/consistency check.
+# Run acceptance: exit 0 within 2400 s; Graph500 validated all 64 BFS trees; SCALE 26,
+#   edgefactor 16, NBFS 64, num_mpi_processes 128; 128 MV2_ODP_STATS lines (mode pin)
+#   on the expected hosts; 128 PEAKRSS lines. First failure stops the job; no retries.
+# Estimate: gates 3-5 min, run 10-20 min (from jobs 35303/35357: SCALE 24, 64 ranks,
+#   about 5 min per run; SCALE 26 at 128 ranks is 4x the graph on 2x the ranks).
+# Results: /home/student4/.pbs_route/output/odp_results/g500s26cal_<JOBID>/
+# Cleanup boundary: as A2 - writes only into its results folder, never kills processes
+#   itself; timeout and PBS end only this job's tasks; no cores.
+#==============================================================================
+#PBS -N odp_g500s26c
+#PBS -q workq
+#PBS -l select=1:ncpus=20:mpiprocs=19:host=compute00+1:ncpus=20:mpiprocs=19:host=compute01+1:ncpus=20:mpiprocs=18:host=compute02+1:ncpus=20:mpiprocs=18:host=compute03+1:ncpus=20:mpiprocs=18:host=compute04+1:ncpus=20:mpiprocs=18:host=compute05+1:ncpus=20:mpiprocs=18:host=compute06
+#PBS -l place=scatter:excl
+#PBS -l walltime=01:00:00
+#PBS -j oe
+
+set -u
+ulimit -c 0 2>/dev/null
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+MPI=/home/student4/BT2024105/mpi_work/install
+LIBMPI_MD5=576b17f3411046ad5968bd711d72b941
+G500=/home/student4/BT2024105/mpi_work/graph500/bin/graph500_reference_bfs
+G500_MD5=54a8f4da3173246987d160eba79c8993
+NP=128
+EXPECT="compute00:19 compute01:19 compute02:18 compute03:18 compute04:18 compute05:18 compute06:18"
+SCHEMES="pin explicit basic optimal"
+SCALE=26
+EF=16
+T_GATE=120
+MIN_AVAIL_KB=100000000
+MIN_DISK_KB=5000000
+T_G500=2400
+NODE_RSS_LIMIT_GB=48
+
+REPO_ROOT=""
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    if [ -n "$cand" ] && [ -f "$cand/cluster_scripts/lib_pair.sh" ] && [ -d "$cand/mpi" ]; then
+        REPO_ROOT=$(cd "$cand" && pwd -P); break
+    fi
+done
+[ -n "$REPO_ROOT" ] || { echo "ERROR: repository not found"; exit 1; }
+cd "$REPO_ROOT" || exit 1
+echo "===== job start $(date) on $(hostname); id=$(id -un); repo=$REPO_ROOT"
+. "$REPO_ROOT/cluster_scripts/lib_pair.sh" || exit 1
+results_init g500s26cal || exit 1
+start_job_log
+stop() { echo "STOPPING: $*"; echo "===== STOPPED $(date) ====="; exit 1; }
+EXPECT_SORTED=$(echo "$EXPECT" | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//')
+
+# ---- 0. node set, exclusivity, node-file counts (before launching anything)
+echo "nodes: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ')"
+node_sharing_check
+_nf=$(sed 's/\..*//' "$PBS_NODEFILE" | sort | uniq -c | awk '{ printf "%s:%s ", $2, $1 }' | sed 's/ $//')
+echo "PBS_NODEFILE counts: [$_nf] expected [$EXPECT_SORTED]" | tee "$OUT/gate.txt"
+[ "$_nf" = "$EXPECT_SORTED" ] || stop "PBS_NODEFILE does not match the expected placement"
+grep -q compute07 "$PBS_NODEFILE" && stop "compute07 in the allocation"
+cp "$PBS_NODEFILE" "$OUT/pbs_nodefile.txt"
+
+# ---- provenance (git 1.8 on the nodes: --git-dir/--work-tree, plus a direct .git read)
+[ -x "$MPI/bin/mpiexec" ] || stop "$MPI/bin/mpiexec not found"
+_md5=$(md5sum "$MPI/lib/libmpi.so.12.1.1" | cut -c1-32)
+LIBREAL=$(readlink -f "$MPI/lib/libmpi.so.12.1.1")
+GIT="git --git-dir=$REPO_ROOT/.git --work-tree=$REPO_ROOT"
+_ref=$(sed 's/^ref: //' "$REPO_ROOT/.git/HEAD")
+{
+    echo "libmpi md5: $_md5 (expected $LIBMPI_MD5)"
+    ls -l --time-style=full-iso "$MPI/lib/libmpi.so.12.1.1"
+    echo "repo commit (git): $($GIT rev-parse HEAD 2>&1)"
+    echo "repo commit read from .git ($_ref): $(cat "$REPO_ROOT/.git/$_ref" 2>/dev/null || grep " $_ref\$" "$REPO_ROOT/.git/packed-refs" | cut -c1-40)"
+    echo "repo working-tree changes (empty = clean):"; $GIT status --porcelain 2>&1
+    echo "patch 0001 md5: $(md5sum mpi/patches/0001-odp-registration-modes.patch | cut -c1-32)"
+    echo "patch 0001 last-changing commit: $($GIT log -1 --format='%h %ci' -- mpi/patches/0001-odp-registration-modes.patch 2>&1) (expected 3510b11)"
+    echo "build logs: /home/student4/BT2024105/mpi_work/logs (configure.log, make.log, install.log)"
+    for _f in configure.log make.log install.log; do
+        echo "  $(md5sum "/home/student4/BT2024105/mpi_work/logs/$_f" | cut -c1-32)  $_f"
+    done
+    echo "Graph500 binary (expected md5 $G500_MD5): $(md5sum "$G500")"
+    echo "test program: $(md5sum mpi/tests/mpi_rank_map.c)"
+    echo "PBS job: ${PBS_JOBID:-?} queue ${PBS_QUEUE:-?}; OMP_NUM_THREADS(job env)=${OMP_NUM_THREADS:-unset}"
+    echo "job script md5 (repo copy): $(md5sum cluster_scripts/36_g500_s26_calib.pbs | cut -c1-32)"
+    echo "NP=$NP EXPECT=$EXPECT SCHEMES=$SCHEMES SCALE=$SCALE EF=$EF T_GATE=$T_GATE T_G500=$T_G500 MIN_AVAIL_KB=$MIN_AVAIL_KB MIN_DISK_KB=$MIN_DISK_KB NODE_RSS_LIMIT_GB=$NODE_RSS_LIMIT_GB"
+} > "$OUT/provenance.txt" 2>&1
+cp cluster_scripts/36_g500_s26_calib.pbs "$OUT/job_script_36_g500_s26_calib.pbs"
+cat "$OUT/provenance.txt"
+[ "$_md5" = "$LIBMPI_MD5" ] || stop "libmpi is not the validated build"
+[ "$(md5sum "$G500" | cut -c1-32)" = "$G500_MD5" ] || stop "Graph500 binary differs from the one used in jobs 35303-35357"
+
+# inherited environment (hydra passes it to every rank): record it, and STOP if
+# it carries a variable that would change MVAPICH2's default binding
+env | grep -E '^(MV2_|OMP_|HYDRA_|I_MPI_|GOMP_|KMP_|LD_LIBRARY_PATH=|LD_PRELOAD=)' | sort > "$OUT/inherited_env.txt"
+echo "inherited environment ($(wc -l < "$OUT/inherited_env.txt") lines): inherited_env.txt"
+if grep -E '^(MV2_ENABLE_AFFINITY|MV2_CPU_MAPPING|MV2_CPU_BINDING_POLICY|MV2_CPU_BINDING_LEVEL|MV2_HYBRID_BINDING_POLICY|MV2_THREADS_PER_PROCESS|MV2_SHOW_CPU_BINDING|LD_PRELOAD)=' "$OUT/inherited_env.txt"; then
+    stop "inherited environment sets an MVAPICH2 binding variable or LD_PRELOAD (see inherited_env.txt)"
+fi
+
+export PATH="$MPI/bin:$PATH"
+export LD_LIBRARY_PATH="$MPI/lib:${LD_LIBRARY_PATH:-}"
+mpiexec -info 2>&1 | grep -i -E "Version|Launchers available" | tee "$OUT/hydra_info.txt"
+grep -q -w pbs "$OUT/hydra_info.txt" || stop "no PBS launcher"
+mkdir -p "$OUT/bin"
+mpicc -O2 -std=gnu99 -o "$OUT/bin/mpi_rank_map" mpi/tests/mpi_rank_map.c || stop "compile failed"
+[ -x "$G500" ] || stop "missing $G500"
+OSU_INIT="$MPI/libexec/osu-micro-benchmarks/mpi/startup/osu_init"
+[ -x "$OSU_INIT" ] || stop "osu_init not installed"
+
+COMMON="MV2_DEBUG_CORESIZE=0 MV2_USE_RDMA_FAST_PATH=0 MV2_USE_SRQ=0 MV2_ODP_STATS=1 MV2_SHOW_ENV_INFO=0 MV2_SUPPRESS_JOB_STARTUP_PERFORMANCE_WARNING=1 MV2_USE_RDMA_CM=0 MV2_USE_ZCOPY_BCAST=0 MV2_USE_ZCOPY_REDUCE=0 MV2_IBA_EAGER_THRESHOLD=16384 MV2_VBUF_TOTAL_SIZE=16384 MV2_USE_SHMEM_COLL=0"
+senv() {   # paper settings only
+    case $1 in
+        pin)      ENV="MV2_ODP_MODE=pin MV2_RNDV_PROTOCOL=RPUT" ;;
+        explicit) ENV="MV2_ODP_MODE=explicit MV2_RNDV_PROTOCOL=RPUT" ;;
+        basic)    ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=R3" ;;
+        optimal)  ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=RPUT MV2_ODP_ZSR=1" ;;
+        *) stop "unknown scheme $1" ;;
+    esac
+}
+echo "common (steps 3, 4 and 5 identical; no binding variable): $COMMON" > "$OUT/variants.txt"
+for s in $SCHEMES; do senv "$s"; echo "== $s : $ENV" >> "$OUT/variants.txt"; done
+
+run() {   # run <tag> <timeout> <np> <ppn or -> <env...> -- <program and args>
+    _tag=$1; _to=$2; _np=$3; _ppn=$4; shift 4
+    _envs=""
+    while [ "$1" != "--" ]; do _envs="$_envs -genv ${1%%=*} ${1#*=}"; shift; done
+    shift
+    echo "[$(date +%T)] $_tag"
+    if [ "$_ppn" = "-" ]; then _pp=""; else _pp="-ppn $_ppn"; fi
+    # shellcheck disable=SC2086
+    timeout "$_to" mpiexec -launcher pbs -n "$_np" $_pp $_envs "$@" > "$OUT/$_tag.txt" 2>&1
+    _rc=$?
+    echo "   exit=$_rc"
+    [ "$_rc" = 124 ] && stop "$_tag timed out after $_to s (hang; see $_tag.txt)"
+    [ "$_rc" = 0 ] || stop "$_tag exit $_rc (see $_tag.txt)"
+}
+
+check_stats() {   # check_stats <tag> <scheme>: 128 MV2_ODP_STATS lines, mode, hosts, no prefetch failure
+    _r=$(grep -h "^MV2_ODP_STATS" "$OUT/$1.txt" | awk -v s="$2" '
+        { for (i = 2; i <= NF; i++) { split($i, a, "="); v[a[1]] = a[2] }
+          sub(/\..*/, "", v["host"]); h[v["host"]]++; n++
+          ok = (s == "pin" && v["mode"] == "pin") || (s == "explicit" && v["mode"] == "explicit") ||
+               (s == "basic" && v["mode"] == "implicit" && v["zsr"] == "0") ||
+               (s == "optimal" && v["mode"] == "implicit" && v["zsr"] == "1" && v["zsr_pf_mode"] == "1")
+          if (!ok) bad++
+          if (v["prefetch_failures"] != "0") pff++ }
+        END { printf "n=%d bad_mode=%d prefetch_fail=%d hosts=", n, bad + 0, pff + 0
+              for (x in h) printf "%s:%d ", x, h[x]; printf "\n" }')
+    _hosts=$(echo "$_r" | sed 's/.*hosts=//' | tr ' ' '\n' | grep . | sort | tr '\n' ' ' | sed 's/ $//')
+    echo "   stats: $_r"
+    case "$_r" in "n=$NP bad_mode=0 prefetch_fail=0 "*) ;; *) stop "$1: MV2_ODP_STATS check failed ($_r)" ;; esac
+    [ "$_hosts" = "$EXPECT_SORTED" ] || stop "$1: ranks per host [$_hosts] != [$EXPECT_SORTED]"
+}
+
+g500_check() {   # g500_check <tag> <scheme>: official validation of all 64 BFS trees + rank count + stats
+    _f="$OUT/$1.txt"
+    grep -q "harmonic_mean_TEPS" "$_f" || stop "$1: no TEPS summary (invalid run)"
+    grep -q -E "Validation failed|No results printed" "$_f" && stop "$1: Graph500 validation failed"
+    _nv=$(grep -c "^Validate time for BFS" "$_f")
+    [ "$_nv" = 64 ] || stop "$1: $_nv of 64 BFS trees validated"
+    grep -q -E "^SCALE: +$SCALE\$" "$_f" || stop "$1: SCALE is not $SCALE"
+    grep -q -E "^edgefactor: +$EF\$" "$_f" || stop "$1: edgefactor is not $EF"
+    grep -q -E "^NBFS: +64\$" "$_f" || stop "$1: NBFS is not 64"
+    grep -q -E "^num_mpi_processes: +$NP\$" "$_f" || stop "$1: num_mpi_processes is not $NP"
+    echo "   validation=SUCCESSFUL (64/64) bfs_mean_time=$(grep -h 'bfs  mean_time:' "$_f" | awk '{print $NF}') hmean_TEPS=$(grep -h 'bfs  harmonic_mean_TEPS' "$_f" | awk '{print $NF}') construction=$(grep -h '^construction_time:' "$_f" | tail -1 | awk '{print $2}') graph_generation=$(grep -h '^graph_generation:' "$_f" | tail -1 | awk '{print $2}')"
+    check_stats "$1" "$2"
+    grep -h "^MV2_ODP_STATS" "$_f" | awk '{ for (i = 2; i <= NF; i++) { split($i, a, "="); if (a[1] == "pinned_bytes_peak") p += a[2]; if (a[1] == "vmpin_kb_peak") v += a[2] } }
+        END { printf "   sum_pinned_MB=%.1f sum_vmpin_MB=%.1f\n", p / 1048576, v / 1024 }'
+}
+
+# ---- 1. node facts, 1 task per node (read-only)
+cat > "$OUT/bin/nodefacts.sh" <<'EOF'
+#!/bin/sh
+h=$(hostname | sed 's/\..*//')
+{
+echo "=== NODE $h kernel=$(uname -r)"
+lscpu
+echo "--- SMT siblings per logical CPU:"
+for c in /sys/devices/system/cpu/cpu[0-9]*; do
+    printf '%s:%s pkg=%s core=%s  ' "${c##*/}" "$(cat "$c/topology/thread_siblings_list" 2>/dev/null)" \
+        "$(cat "$c/topology/physical_package_id" 2>/dev/null)" "$(cat "$c/topology/core_id" 2>/dev/null)"
+done; echo
+echo "--- numa: $(ls -d /sys/devices/system/node/node[0-9]* 2>/dev/null | tr '\n' ' ')"
+for n in /sys/devices/system/node/node[0-9]*; do echo "${n##*/} cpus=$(cat "$n/cpulist")"; done
+echo "numa_balancing=$(cat /proc/sys/kernel/numa_balancing 2>/dev/null) thp=$(cat /sys/kernel/mm/transparent_hugepage/enabled 2>/dev/null)"
+echo "ulimit_l=$(ulimit -l) load=$(cut -d' ' -f1-3 /proc/loadavg) mem_avail_kb=$(awk '/MemAvailable/ {print $2}' /proc/meminfo) online=$(cat /sys/devices/system/cpu/online)"
+ibv_devinfo -d mlx5_0 2>&1 | grep -E "fw_ver|state|active_mtu" | tr -s ' \t' ' '
+echo "OMP_NUM_THREADS=${OMP_NUM_THREADS:-unset}"
+echo "--- CPU set of this PBS task (before any MPI binding):"
+grep -E '^(Cpus_allowed_list|Mems_allowed_list)' /proc/self/status
+echo "cgroup: $(paste -sd' ' /proc/self/cgroup)"
+echo "cpuset_line: $(grep -i cpuset /proc/self/cgroup | paste -sd' ' -)"
+_cs=$(grep -i cpuset /proc/self/cgroup | head -1 | cut -d: -f3)
+for _m in /sys/fs/cgroup/cpuset /dev/cpuset; do
+    if [ -n "$_cs" ] && [ -r "$_m$_cs/cpuset.cpus" ]; then echo "cpuset.cpus=$(cat "$_m$_cs/cpuset.cpus") cpuset.mems=$(cat "$_m$_cs/cpuset.mems") ($_m$_cs)"; fi
+done
+_l=$(ldd "$1" | awk '/libmpi.so.12 =>/ {print $3}')
+echo "prog_libmpi=$(readlink -f "$_l") md5=$(md5sum "$(readlink -f "$_l")" | cut -c1-32)"
+echo "gnu_time=$([ -x /usr/bin/time ] && echo yes || echo no)"
+} > "$2/nodefacts_$h.txt" 2>&1
+grep -E "^=== NODE|^Thread|^Core|^Socket|^CPU\(s\)|^NUMA node[0-9]|numa_balancing|ulimit_l|prog_libmpi|gnu_time|mem_avail|state|^Cpus_allowed_list|^Mems_allowed_list|^cpuset" "$2/nodefacts_$h.txt" | sed "s/^/[$h] /"
+EOF
+chmod +x "$OUT/bin/nodefacts.sh"
+run step1_nodefacts "$T_GATE" 7 1 -- /bin/sh "$OUT/bin/nodefacts.sh" "$G500" "$OUT"
+cat "$OUT/step1_nodefacts.txt"
+_nfh=$(ls "$OUT"/nodefacts_compute0*.txt 2>/dev/null | wc -l)
+[ "$_nfh" = 7 ] || stop "node facts from $_nfh of 7 nodes"
+_badlib=$(grep -h "^prog_libmpi=" "$OUT"/nodefacts_compute0*.txt | grep -v -c "prog_libmpi=$LIBREAL md5=$LIBMPI_MD5")
+[ "$_badlib" = 0 ] || stop "the Graph500 binary resolves a different libmpi on $_badlib node(s)"
+_nocs=$(grep -L "^Cpus_allowed_list" "$OUT"/nodefacts_compute0*.txt | wc -l)
+[ "$_nocs" = 0 ] || stop "Cpus_allowed_list missing from $_nocs node facts file(s)"
+
+# ---- 1b. resource gates (A4): memory and disk headroom before the big run
+_minav=$(grep -h -o "mem_avail_kb=[0-9]*" "$OUT"/nodefacts_compute0*.txt | cut -d= -f2 | sort -n | head -1)
+echo "min MemAvailable over the 7 nodes: ${_minav:-?} kB (required >= $MIN_AVAIL_KB)" | tee -a "$OUT/gate.txt"
+[ -n "$_minav" ] && [ "$_minav" -ge "$MIN_AVAIL_KB" ] || stop "a node has less than $MIN_AVAIL_KB kB MemAvailable"
+_free=$(df -Pk "$OUT" | awk 'NR==2 {print $4}')
+echo "free disk under the results folder: $_free kB (required >= $MIN_DISK_KB)" | tee -a "$OUT/gate.txt"
+[ "${_free:-0}" -ge "$MIN_DISK_KB" ] || stop "less than $MIN_DISK_KB kB free under the results folder"
+
+# ---- 2. placement as launched
+run step2_hostname "$T_GATE" "$NP" - -- hostname
+_got=$(sed 's/\..*//' "$OUT/step2_hostname.txt" | grep -E '^compute[0-9]+$' | sort | uniq -c | awk '{ printf "%s:%s ", $2, $1 }' | sed 's/ $//')
+echo "launched: [$_got] expected [$EXPECT_SORTED]" | tee -a "$OUT/gate.txt"
+[ "$_got" = "$EXPECT_SORTED" ] || stop "launched placement differs"
+
+# ---- 3. MPI start-up, Pin-down
+senv pin
+# shellcheck disable=SC2086
+run step3_osu_init_pin "$T_GATE" "$NP" - $COMMON $ENV -- "$OSU_INIT"
+check_stats step3_osu_init_pin pin
+
+# ---- 4. rank map + binding + library + data check, each scheme
+EXPC=$(echo "$EXPECT" | tr ' ' ',')
+for s in $SCHEMES; do
+    senv "$s"
+    # shellcheck disable=SC2086
+    run "step4_rankmap_$s" "$T_GATE" "$NP" - $COMMON $ENV -- "$OUT/bin/mpi_rank_map" "$EXPC" "$LIBREAL"
+    grep -E "^RANKMAP_(HOST|DATA|RESULT)" "$OUT/step4_rankmap_$s.txt" | sed 's/^/   /'
+    grep -q "^RANKMAP_RESULT PASS" "$OUT/step4_rankmap_$s.txt" || stop "rank map / data check failed for $s"
+    check_stats "step4_rankmap_$s" "$s"
+done
+
+# ---- 5. CALIBRATION run: Pin-down only, per-rank peak RSS (GNU time wrapper)
+_gt=$(grep -h -c "^gnu_time=yes" "$OUT"/nodefacts_compute0*.txt | awk '{s += $1} END {print s}')
+[ "$_gt" = 7 ] || stop "/usr/bin/time not present on all 7 nodes"
+cat > "$OUT/bin/peakrss.sh" <<'EOF'
+#!/bin/sh
+exec /usr/bin/time -f "PEAKRSS host=$(hostname -s) rank=${PMI_RANK:-?} maxrss_kb=%M elapsed_s=%e" "$@"
+EOF
+chmod +x "$OUT/bin/peakrss.sh"
+senv pin
+_t="g500_s${SCALE}_e${EF}_pin_cal"
+_t0=$(date +%s)
+# shellcheck disable=SC2086
+run "$_t" "$T_G500" "$NP" - $COMMON $ENV -- "$OUT/bin/peakrss.sh" "$G500" "$SCALE" "$EF"
+_t1=$(date +%s)
+g500_check "$_t" pin
+_n=$(grep -c "^PEAKRSS " "$OUT/$_t.txt")
+[ "$_n" = "$NP" ] || stop "$_t: $_n of $NP PEAKRSS lines"
+grep "^PEAKRSS " "$OUT/$_t.txt" | awk '
+    { split($2, h, "="); split($4, m, "="); node[h[2]] += m[2]; cnt[h[2]]++; if (m[2] > mx) mx = m[2]; tot += m[2] }
+    END { for (x in node) printf "node %s ranks=%d sum_peak_rss_GB=%.2f\n", x, cnt[x], node[x] / 1048576
+          printf "max_rank_peak_rss_GB=%.2f total_peak_rss_GB=%.2f\n", mx / 1048576, tot / 1048576 }' | sort > "$OUT/calib_memory.txt"
+cat "$OUT/calib_memory.txt"
+_maxnode=$(grep "^node " "$OUT/calib_memory.txt" | sed 's/.*sum_peak_rss_GB=//' | sort -n | tail -1)
+_run_s=$((_t1 - _t0))
+# suggested walltime for job 37 (4 schemes, 1 repetition): 1.5 x (5 min gates + 4.55 x this run), rounded up to 15 min
+_sug=$(awk -v p="$_run_s" 'BEGIN { s = 1.5 * (300 + 4.55 * p); m = int((s + 899) / 900) * 15; printf "%02d:%02d:00", m / 60, m % 60 }')
+{ echo "pin_run_elapsed_s=$_run_s (mpiexec wall time of the SCALE $SCALE Pin-down run, includes generation and validation)"
+  echo "bfs_mean_time=$(grep -h 'bfs  mean_time:' "$OUT/$_t.txt" | awk '{print $NF}') s"
+  echo "suggested_walltime_job37=$_sug (1.5 x (300 s + 4.55 x run); 4.55 = 1 + 1.0 + 1.15 + 1.4 scheme factors from job 35303 at SCALE 24)"
+  echo "suggested_T_G500_job37_s=$(awk -v p="$_run_s" 'BEGIN { printf "%d", 2.5 * p + 300 }')"; } | tee "$OUT/calib_time.txt"
+if awk -v m="$_maxnode" -v l="$NODE_RSS_LIMIT_GB" 'BEGIN { exit !(m + 0 <= l + 0) }'; then _v=GO; else _v=NO_GO; fi
+echo "$_v max_node_peak_rss_GB=$_maxnode limit_GB=$NODE_RSS_LIMIT_GB" | tee "$OUT/calib_verdict.txt"
+echo "===== CALIBRATION DONE (verdict $_v) $(date) ====="
+echo "Results folder: $OUT"

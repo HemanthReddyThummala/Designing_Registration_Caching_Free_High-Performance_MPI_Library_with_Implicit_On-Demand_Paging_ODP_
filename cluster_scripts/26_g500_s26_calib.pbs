@@ -1,5 +1,6 @@
 #!/bin/bash
 #==============================================================================
+#     SUPERSEDED (8-node plan, D-040) - DO NOT SUBMIT.
 # 26_g500_s26_calib.pbs - Graph500 SCALE 26 (paper workload), edge factor 16,
 #     128 ranks (8 whole nodes x 16), Pin-down only, 1 run with full
 #     validation: correctness at this size + run time for planning job 27.

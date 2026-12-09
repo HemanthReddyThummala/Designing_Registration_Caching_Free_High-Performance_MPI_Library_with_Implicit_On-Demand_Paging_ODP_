@@ -1,5 +1,6 @@
 #!/bin/bash
 #==============================================================================
+#     SUPERSEDED (8-node plan, D-040) - DO NOT SUBMIT.
 # 27_g500_s26_measure.pbs - Graph500 SCALE 26 measurement, 128 ranks, paper
 #     schemes + tuned variants, 1 repetition, full validation. The Optimal
 #     tuned variant (pf0 or pf3) and the walltime are set from jobs 23 (35312)

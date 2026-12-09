@@ -463,3 +463,8 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
 - **Corrections made:** Fig. 11 wording (Optimal vs Basic is not uniformly ordered: latency better at 512 KB, 2 MB, 4 MB, worse at 1 MB; bandwidth tie at 512 KB, better from 1 MB); small-message ranges; B2 (bidirectional bandwidth) closed as not in the paper; Fig. 12a row split into 64 processes (done) and 128 (PENDING); pf4 text; the audit script's two counting defects (`vmpin_kb_exit=` and duplicated copies).
 - **Not done (by instruction):** no job submitted, no experimental code or raw result changed, no pf4/job-32 removal, no branch or tag, no freeze.
 
+## D-051 — A4 prepared: Graph500 SCALE 26, 128 ranks, calibration separated from measurement (2026-12-10)
+- Job 35505 (A2) was **deleted from the queue at 2026-12-10 02:20:51 by `student3@master.local`** (PBS trace; never started, no results, not deleted by us). Not resubmitted: the student decides (resubmit A2, or go to A3). Status documents corrected.
+- A4 scripts: `36_g500_s26_calib.pbs` (one Pin-down SCALE 26 run, per-rank peak RSS, verdict GO/NO_GO at 48 GB per node, suggests walltime) and `37_g500_s26_measure.pbs` (four paper schemes, REPS default 1, refuses to start without a GO calibration with the same libmpi and Graph500 md5). Gates identical to A2/A3 plus Graph500 md5, MemAvailable and disk gates. Plan: `reports/A4_G500_SCALE26_PLAN.md`. Drafts 26/26b/27/27b marked superseded.
+- Calibration results are not final results. Nothing submitted.
+

@@ -1,6 +1,6 @@
 # A3 plan — NPB class B at 128 ranks (prepared, NOT submitted)
 
-_2026-12-09, D-049. Script `cluster_scripts/35_npb128_classB.pbs`. Submit only after A2 (job 35505) has passed and after the student's separate approval. Supersedes the draft `25b_npb128_n7_classB.pbs` (8 variants, 144 runs, diagnostic variants), which must not be submitted._
+_2026-12-09, D-049. Script `cluster_scripts/35_npb128_classB.pbs`. Submit only after A2 (job 35505, deleted from the queue unrun on 2026-12-10; resubmission or waiver is the student's decision) has passed and after the student's separate approval. Supersedes the draft `25b_npb128_n7_classB.pbs` (8 variants, 144 runs, diagnostic variants), which must not be submitted._
 
 ## Scope (reduced to the essential)
 - **Paper:** Fig. 12a, NPB class B at 128 processes: CG, EP, FT, IS, MG, LU (SP is missing in the paper too, since 128 is not a square). Paper text gives exact values only for LU: Pin-down 12.59 s, Explicit 12.6 s, Basic 87.79 s, Optimal 12.59 s.

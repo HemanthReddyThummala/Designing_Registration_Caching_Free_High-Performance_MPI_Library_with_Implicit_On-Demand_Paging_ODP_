@@ -373,7 +373,7 @@ The complete job-by-job table (script version, library state, result folder, rep
 - Graph500: 35269 (smoke), 35303, 35357; no-prefetch variant 35323, overhead 35324;
 - AWP: 35274 (functional check);
 - platform: 35313 (compute07), 35368 (prefetch diagnostic), 35379 (stopped, no measurement);
-- **pending:** 35505 (A2), A3, A4.
+- **pending:** A2 (job 35505 was deleted from the queue on 2026-12-10 without running), A3, A4 (calibration job 36, measurement job 37).
 All raw files are fixed by `reports/RESULTS_MANIFEST.sha256`.
 
 ## Appendix B — Reproduce
