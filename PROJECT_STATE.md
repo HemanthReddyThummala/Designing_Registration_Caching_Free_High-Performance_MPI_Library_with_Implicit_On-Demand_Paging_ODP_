@@ -119,8 +119,16 @@ Legend: ✅ VERIFIED (raw output read by the assistant from the cluster) · 🟢
 - Fig. 12b (256 processes): blocked, cluster has 160 cores.
 - AWP-ODC (Fig. 12): blocked, original version/source unavailable.
 
+## Extension status (branch `extension/performance-improvements`, D-055–D-059)
+- **Frozen:** tag `reproduction-baseline-v1` = `43fb29b`; safety tag `pf4-snapshot-2026-12-08` = `08fafad`. Master clone, A2 job 35615 (queued) and `mpi_work/install` (libmpi md5 `576b17f3…`) untouched.
+- **E2 L1 (startup calibration)** implemented in `mpi/patches_ext/0011-ext-e2-startup-calibration.patch` (md5 `4febc0e0…`, commit `edd28fc`); unit test 4135 checks pass on the cluster. **B0** (patch 0001 only) and **B1** (+0011) built on the cluster in `mpi_work_ext/`; B0 matches the frozen sources/symbols, B1 adds exactly two exported symbols and changes 8 existing functions (2 init hooks, 6 `__LINE__` immediates). Details: `reports/ext_design/E2_L1_BUILD_VERIFICATION.md`.
+- **Not yet done:** J1 (smoke + correctness), J2 (E2-off regression vs A1 + threshold sweep), J3 (apps, 32 ranks; needs `L0_BEST`) are prepared and NOT submitted; each needs the student's approval. No performance claim exists.
+- **Residual risks (documented):** hang inside a measurement block; fatal MPI errors; inconsistent environment across ranks. Truncated-receive behaviour untested.
+- **Rule:** all project code executes on the cluster only.
+- **Time ledger:** ≈ 2.7 h of the 12–14 h budget used (freeze 0.4, implementation 1.2, builds/verification 1.1; the builds overlapped other work).
+
 ## Exact next action
-**Plan v2 (D-055, `reports/REVISED_EXECUTION_PLAN_12H.md`) awaits the student's approval.** Two parallel workstreams, budget 12–14 h: **A** reproduction in the background (job 35615 queued and untouched; A3, A4 prepared; A5 = documentation) and **B** extension E2 startup calibration (L1) only. After approval and the go-ahead for F1–F5: safety tag, pf4 removal commit, tag `reproduction-baseline-v1`, branch `extension/performance-improvements`, then the extension build B0 in a separate clone/install. A2–A4 results added later are labelled post-freeze. Nothing is submitted or cancelled without explicit approval; J1–J3 (two-node extension jobs) each need their own approval.
+Student reviews the B0/B1 results and approves J1 separately. Workstream A: job 35615 (A2) still queued; A3/A4 only after A2 passes and with separate approvals.
 
 ## Where results are
 - **Job 34026:** cluster `/home/student4/.pbs_route/output/odp_results/verbs_34026/` (95 files); laptop copy `results/verbs_34026/` (92 entries, executables excluded; uncommitted); job log `/home/student4/.pbs_route/output/student4_20261201_212155_807324595.out/.err`.

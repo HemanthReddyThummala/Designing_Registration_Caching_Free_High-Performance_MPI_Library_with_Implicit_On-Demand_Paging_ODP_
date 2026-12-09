@@ -504,3 +504,6 @@ Newest entries at the bottom. Never delete old entries.
 
 ## 2026-12-10 — E2 L1 implemented offline (assistant)
 - Patch 0011, unit test, correctness program, J1/J2/J3 scripts, analysis script written and committed on `extension/performance-improvements` (D-058). B0 build running in `mpi_work_ext`. Time ledger: ≈ 1.5 h of the 12–14 h used (freeze 0.4 h, patch/tests/scripts 1.1 h). Next: B0 verification, B1 build, then report to the student before J1.
+
+## 2026-12-10 — B0/B1 builds verified on the cluster (assistant)
+- B0 vs frozen: identical sources and exported symbols; size difference explained (376 path strings x 4). B1: one compile defect in my patch (split string literal) fixed (`edd28fc`), rebuilt: 0 errors, +2 exported symbols, 8 changed functions explained (D-059). Unit test re-run on the cluster. Disclosed three earlier laptop runs of non-MPI helper code. Time ledger: about 2.7 h used. No job submitted.
