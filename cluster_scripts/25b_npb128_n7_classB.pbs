@@ -12,7 +12,7 @@
 #     and stops the job if the launch hangs or the per-host counts differ.
 #     MVAPICH2 default core binding (as in all earlier multi-rank runs); the
 #     gate records it (MV2_SHOW_CPU_BINDING=1).
-#     PREPARED, NOT SUBMITTED - needs approval (reports/EXECUTION_PLAN_2026-12-08.md, item 3).
+#     SUPERSEDED by 35_npb128_classB.pbs (D-049) - DO NOT SUBMIT.
 # Results: /home/student4/.pbs_route/output/odp_results/npb128n7B_<JOBID>/ (D-022)
 #==============================================================================
 #PBS -N odp_npb128n7B

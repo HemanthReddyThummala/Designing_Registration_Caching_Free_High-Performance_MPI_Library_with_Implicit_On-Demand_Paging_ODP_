@@ -464,3 +464,9 @@ Newest entries at the bottom. Never delete old entries.
   - Node-facts trial on the login node (read-only) worked; it showed Intel MPI resolution under the login environment, which the job detects. Scratch removed.
   - The allocation sums to 128 ranks on compute00–06.
 - Waiting for the student's approval to submit A2.
+
+## 2026-12-09 (night) — A2 submitted; A3 prepared; A1-bibw and AWP closed (assistant)
+- **A2:** `35505.master.local` submitted once from `a6de6f9` (log `student4_20261209_223808_338901301.out`). It is queued: other users' jobs hold nodes and a 7-node 12-hour job of another account is queued ahead. Nothing else was submitted.
+- **A3 prepared:** `cluster_scripts/35_npb128_classB.pbs` (A2 gates plus 72 class B runs, four paper schemes, 3 rotated repetitions), `reports/A3_NPB128_CLASSB_PLAN.md`. `sh`/`bash --posix`/`dash -n` OK; the gate section differs from script 34 only in the class, paths and the measurement loop. Estimate from job 35302: 35–45 min.
+- **A1-bibw:** the paper's Fig. 11 is uni-directional latency and bandwidth only. **AWP:** blocked (no original source). Both in `reports/A1_BIBW_AND_AWP_DECISIONS.md`.
+- **D-049.**

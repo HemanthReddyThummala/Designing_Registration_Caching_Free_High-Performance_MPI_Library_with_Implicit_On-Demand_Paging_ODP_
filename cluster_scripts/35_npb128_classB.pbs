@@ -1,0 +1,249 @@
+#!/bin/sh
+#==============================================================================
+# 35_npb128_classB.pbs - A3: NPB class B at 128 ranks, paper Fig. 12a and
+#     Fig. 13a (pinned memory), the FOUR PAPER SCHEMES in paper settings only
+#     (no diagnostic variants), 3 repetitions (D-049).
+#     PREPARED, NOT SUBMITTED - needs the student's explicit approval, and
+#     only after A2 (job 35505) passed.
+#
+# Benchmarks: CG EP FT IS MG LU, class B (the paper's set at 128 processes;
+#   SP needs a square process count and is missing in the paper too).
+# Runs: 6 benchmarks x 4 schemes x 3 repetitions = 72; scheme order rotated
+#   per repetition (r1 pin-explicit-basic-optimal, r2 explicit-basic-optimal-
+#   pin, r3 basic-optimal-pin-explicit). Per-run files <bm>_B_<scheme>_r<k>.txt
+#   (read by analysis/app_analyze.py).
+# Placement, library and binding gates: identical to A2 (job script 34,
+#   commit a6de6f9): 19+19+18x5 ranks on compute00-06, compute07 never;
+#   libmpi md5; inherited-environment guard; node facts incl. CPU sets;
+#   128 x hostname; 128 x osu_init; 128 x mpi_rank_map per scheme (binding,
+#   physical-core sharing, library, data). MVAPICH2 default binding, the same
+#   environment in every step; no explicit CPU mapping.
+# Every measurement run must: exit 0 within 900 s, print "Verification =
+#   SUCCESSFUL" and "Total processes = 128", and give 128 MV2_ODP_STATS lines
+#   with the scheme's mode on the expected hosts. The FIRST failure stops the
+#   job; no retries.
+# Estimate: see reports/A3_NPB128_CLASSB_PLAN.md; walltime 2 h.
+# Results: /home/student4/.pbs_route/output/odp_results/npb128B_<JOBID>/
+# Cleanup boundary: as A2 - writes only into its results folder, never kills
+#   processes itself; timeout and PBS end only this job's tasks; no cores.
+#==============================================================================
+#PBS -N odp_npb128B
+#PBS -q workq
+#PBS -l select=1:ncpus=20:mpiprocs=19:host=compute00+1:ncpus=20:mpiprocs=19:host=compute01+1:ncpus=20:mpiprocs=18:host=compute02+1:ncpus=20:mpiprocs=18:host=compute03+1:ncpus=20:mpiprocs=18:host=compute04+1:ncpus=20:mpiprocs=18:host=compute05+1:ncpus=20:mpiprocs=18:host=compute06
+#PBS -l place=scatter:excl
+#PBS -l walltime=02:00:00
+#PBS -j oe
+
+set -u
+ulimit -c 0 2>/dev/null
+DEFAULT_REPO=/home/student4/BT2024105/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_
+MPI=/home/student4/BT2024105/mpi_work/install
+LIBMPI_MD5=576b17f3411046ad5968bd711d72b941
+NPB=/home/student4/BT2024105/mpi_work/npb/bin
+NP=128
+EXPECT="compute00:19 compute01:19 compute02:18 compute03:18 compute04:18 compute05:18 compute06:18"
+SCHEMES="pin explicit basic optimal"
+BMS="cg ep ft is mg lu"
+CLASS=B
+REPS=3
+T_GATE=120
+T_NPB=900
+
+REPO_ROOT=""
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    if [ -n "$cand" ] && [ -f "$cand/cluster_scripts/lib_pair.sh" ] && [ -d "$cand/mpi" ]; then
+        REPO_ROOT=$(cd "$cand" && pwd -P); break
+    fi
+done
+[ -n "$REPO_ROOT" ] || { echo "ERROR: repository not found"; exit 1; }
+cd "$REPO_ROOT" || exit 1
+echo "===== job start $(date) on $(hostname); id=$(id -un); repo=$REPO_ROOT"
+. "$REPO_ROOT/cluster_scripts/lib_pair.sh" || exit 1
+results_init npb128B || exit 1
+start_job_log
+stop() { echo "STOPPING: $*"; echo "===== STOPPED $(date) ====="; exit 1; }
+EXPECT_SORTED=$(echo "$EXPECT" | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//')
+
+# ---- 0. node set, exclusivity, node-file counts (before launching anything)
+echo "nodes: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ')"
+node_sharing_check
+_nf=$(sed 's/\..*//' "$PBS_NODEFILE" | sort | uniq -c | awk '{ printf "%s:%s ", $2, $1 }' | sed 's/ $//')
+echo "PBS_NODEFILE counts: [$_nf] expected [$EXPECT_SORTED]" | tee "$OUT/gate.txt"
+[ "$_nf" = "$EXPECT_SORTED" ] || stop "PBS_NODEFILE does not match the expected placement"
+grep -q compute07 "$PBS_NODEFILE" && stop "compute07 in the allocation"
+cp "$PBS_NODEFILE" "$OUT/pbs_nodefile.txt"
+
+# ---- provenance (git 1.8 on the nodes: --git-dir/--work-tree, plus a direct .git read)
+[ -x "$MPI/bin/mpiexec" ] || stop "$MPI/bin/mpiexec not found"
+_md5=$(md5sum "$MPI/lib/libmpi.so.12.1.1" | cut -c1-32)
+LIBREAL=$(readlink -f "$MPI/lib/libmpi.so.12.1.1")
+GIT="git --git-dir=$REPO_ROOT/.git --work-tree=$REPO_ROOT"
+_ref=$(sed 's/^ref: //' "$REPO_ROOT/.git/HEAD")
+{
+    echo "libmpi md5: $_md5 (expected $LIBMPI_MD5)"
+    ls -l --time-style=full-iso "$MPI/lib/libmpi.so.12.1.1"
+    echo "repo commit (git): $($GIT rev-parse HEAD 2>&1)"
+    echo "repo commit read from .git ($_ref): $(cat "$REPO_ROOT/.git/$_ref" 2>/dev/null || grep " $_ref\$" "$REPO_ROOT/.git/packed-refs" | cut -c1-40)"
+    echo "repo working-tree changes (empty = clean):"; $GIT status --porcelain 2>&1
+    echo "patch 0001 md5: $(md5sum mpi/patches/0001-odp-registration-modes.patch | cut -c1-32)"
+    echo "patch 0001 last-changing commit: $($GIT log -1 --format='%h %ci' -- mpi/patches/0001-odp-registration-modes.patch 2>&1) (expected 3510b11)"
+    echo "build logs: /home/student4/BT2024105/mpi_work/logs (configure.log, make.log, install.log)"
+    for _f in configure.log make.log install.log; do
+        echo "  $(md5sum "/home/student4/BT2024105/mpi_work/logs/$_f" | cut -c1-32)  $_f"
+    done
+    echo "NPB binaries:"; for bm in $BMS; do echo "  $(md5sum "$NPB/$bm.$CLASS.x")"; done
+    echo "test program: $(md5sum mpi/tests/mpi_rank_map.c)"
+    echo "PBS job: ${PBS_JOBID:-?} queue ${PBS_QUEUE:-?}; OMP_NUM_THREADS(job env)=${OMP_NUM_THREADS:-unset}"
+    echo "job script md5 (repo copy): $(md5sum cluster_scripts/35_npb128_classB.pbs | cut -c1-32)"
+    echo "NP=$NP EXPECT=$EXPECT SCHEMES=$SCHEMES BMS=$BMS CLASS=$CLASS REPS=$REPS T_GATE=$T_GATE T_NPB=$T_NPB"
+} > "$OUT/provenance.txt" 2>&1
+cp cluster_scripts/35_npb128_classB.pbs "$OUT/job_script_35_npb128_classB.pbs"
+cat "$OUT/provenance.txt"
+[ "$_md5" = "$LIBMPI_MD5" ] || stop "libmpi is not the validated build"
+
+# inherited environment (hydra passes it to every rank): record it, and STOP if
+# it carries a variable that would change MVAPICH2's default binding
+env | grep -E '^(MV2_|OMP_|HYDRA_|I_MPI_|GOMP_|KMP_|LD_LIBRARY_PATH=|LD_PRELOAD=)' | sort > "$OUT/inherited_env.txt"
+echo "inherited environment ($(wc -l < "$OUT/inherited_env.txt") lines): inherited_env.txt"
+if grep -E '^(MV2_ENABLE_AFFINITY|MV2_CPU_MAPPING|MV2_CPU_BINDING_POLICY|MV2_CPU_BINDING_LEVEL|MV2_HYBRID_BINDING_POLICY|MV2_THREADS_PER_PROCESS|MV2_SHOW_CPU_BINDING|LD_PRELOAD)=' "$OUT/inherited_env.txt"; then
+    stop "inherited environment sets an MVAPICH2 binding variable or LD_PRELOAD (see inherited_env.txt)"
+fi
+
+export PATH="$MPI/bin:$PATH"
+export LD_LIBRARY_PATH="$MPI/lib:${LD_LIBRARY_PATH:-}"
+mpiexec -info 2>&1 | grep -i -E "Version|Launchers available" | tee "$OUT/hydra_info.txt"
+grep -q -w pbs "$OUT/hydra_info.txt" || stop "no PBS launcher"
+mkdir -p "$OUT/bin"
+mpicc -O2 -std=gnu99 -o "$OUT/bin/mpi_rank_map" mpi/tests/mpi_rank_map.c || stop "compile failed"
+for bm in $BMS; do [ -x "$NPB/$bm.$CLASS.x" ] || stop "missing $NPB/$bm.$CLASS.x"; done
+OSU_INIT="$MPI/libexec/osu-micro-benchmarks/mpi/startup/osu_init"
+[ -x "$OSU_INIT" ] || stop "osu_init not installed"
+
+COMMON="MV2_DEBUG_CORESIZE=0 MV2_USE_RDMA_FAST_PATH=0 MV2_USE_SRQ=0 MV2_ODP_STATS=1 MV2_SHOW_ENV_INFO=0 MV2_SUPPRESS_JOB_STARTUP_PERFORMANCE_WARNING=1 MV2_USE_RDMA_CM=0 MV2_USE_ZCOPY_BCAST=0 MV2_USE_ZCOPY_REDUCE=0 MV2_IBA_EAGER_THRESHOLD=16384 MV2_VBUF_TOTAL_SIZE=16384"
+senv() {   # paper settings only
+    case $1 in
+        pin)      ENV="MV2_ODP_MODE=pin MV2_RNDV_PROTOCOL=RPUT" ;;
+        explicit) ENV="MV2_ODP_MODE=explicit MV2_RNDV_PROTOCOL=RPUT" ;;
+        basic)    ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=R3" ;;
+        optimal)  ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=RPUT MV2_ODP_ZSR=1" ;;
+        *) stop "unknown scheme $1" ;;
+    esac
+}
+echo "common (steps 3, 4 and 5 identical; no binding variable): $COMMON" > "$OUT/variants.txt"
+for s in $SCHEMES; do senv "$s"; echo "== $s : $ENV" >> "$OUT/variants.txt"; done
+
+run() {   # run <tag> <timeout> <np> <ppn or -> <env...> -- <program and args>
+    _tag=$1; _to=$2; _np=$3; _ppn=$4; shift 4
+    _envs=""
+    while [ "$1" != "--" ]; do _envs="$_envs -genv ${1%%=*} ${1#*=}"; shift; done
+    shift
+    echo "[$(date +%T)] $_tag"
+    if [ "$_ppn" = "-" ]; then _pp=""; else _pp="-ppn $_ppn"; fi
+    # shellcheck disable=SC2086
+    timeout "$_to" mpiexec -launcher pbs -n "$_np" $_pp $_envs "$@" > "$OUT/$_tag.txt" 2>&1
+    _rc=$?
+    echo "   exit=$_rc"
+    [ "$_rc" = 124 ] && stop "$_tag timed out after $_to s (hang; see $_tag.txt)"
+    [ "$_rc" = 0 ] || stop "$_tag exit $_rc (see $_tag.txt)"
+}
+
+check_stats() {   # check_stats <tag> <scheme>: 128 MV2_ODP_STATS lines, mode, hosts, no prefetch failure
+    _r=$(grep -h "^MV2_ODP_STATS" "$OUT/$1.txt" | awk -v s="$2" '
+        { for (i = 2; i <= NF; i++) { split($i, a, "="); v[a[1]] = a[2] }
+          sub(/\..*/, "", v["host"]); h[v["host"]]++; n++
+          ok = (s == "pin" && v["mode"] == "pin") || (s == "explicit" && v["mode"] == "explicit") ||
+               (s == "basic" && v["mode"] == "implicit" && v["zsr"] == "0") ||
+               (s == "optimal" && v["mode"] == "implicit" && v["zsr"] == "1" && v["zsr_pf_mode"] == "1")
+          if (!ok) bad++
+          if (v["prefetch_failures"] != "0") pff++ }
+        END { printf "n=%d bad_mode=%d prefetch_fail=%d hosts=", n, bad + 0, pff + 0
+              for (x in h) printf "%s:%d ", x, h[x]; printf "\n" }')
+    _hosts=$(echo "$_r" | sed 's/.*hosts=//' | tr ' ' '\n' | grep . | sort | tr '\n' ' ' | sed 's/ $//')
+    echo "   stats: $_r"
+    case "$_r" in "n=$NP bad_mode=0 prefetch_fail=0 "*) ;; *) stop "$1: MV2_ODP_STATS check failed ($_r)" ;; esac
+    [ "$_hosts" = "$EXPECT_SORTED" ] || stop "$1: ranks per host [$_hosts] != [$EXPECT_SORTED]"
+}
+
+# ---- 1. node facts, 1 task per node (read-only)
+cat > "$OUT/bin/nodefacts.sh" <<'EOF'
+#!/bin/sh
+h=$(hostname | sed 's/\..*//')
+{
+echo "=== NODE $h kernel=$(uname -r)"
+lscpu
+echo "--- SMT siblings per logical CPU:"
+for c in /sys/devices/system/cpu/cpu[0-9]*; do
+    printf '%s:%s pkg=%s core=%s  ' "${c##*/}" "$(cat "$c/topology/thread_siblings_list" 2>/dev/null)" \
+        "$(cat "$c/topology/physical_package_id" 2>/dev/null)" "$(cat "$c/topology/core_id" 2>/dev/null)"
+done; echo
+echo "--- numa: $(ls -d /sys/devices/system/node/node[0-9]* 2>/dev/null | tr '\n' ' ')"
+for n in /sys/devices/system/node/node[0-9]*; do echo "${n##*/} cpus=$(cat "$n/cpulist")"; done
+echo "numa_balancing=$(cat /proc/sys/kernel/numa_balancing 2>/dev/null) thp=$(cat /sys/kernel/mm/transparent_hugepage/enabled 2>/dev/null)"
+echo "ulimit_l=$(ulimit -l) load=$(cut -d' ' -f1-3 /proc/loadavg) mem_avail_kb=$(awk '/MemAvailable/ {print $2}' /proc/meminfo) online=$(cat /sys/devices/system/cpu/online)"
+ibv_devinfo -d mlx5_0 2>&1 | grep -E "fw_ver|state|active_mtu" | tr -s ' \t' ' '
+echo "OMP_NUM_THREADS=${OMP_NUM_THREADS:-unset}"
+echo "--- CPU set of this PBS task (before any MPI binding):"
+grep -E '^(Cpus_allowed_list|Mems_allowed_list)' /proc/self/status
+echo "cgroup: $(paste -sd' ' /proc/self/cgroup)"
+echo "cpuset_line: $(grep -i cpuset /proc/self/cgroup | paste -sd' ' -)"
+_cs=$(grep -i cpuset /proc/self/cgroup | head -1 | cut -d: -f3)
+for _m in /sys/fs/cgroup/cpuset /dev/cpuset; do
+    if [ -n "$_cs" ] && [ -r "$_m$_cs/cpuset.cpus" ]; then echo "cpuset.cpus=$(cat "$_m$_cs/cpuset.cpus") cpuset.mems=$(cat "$_m$_cs/cpuset.mems") ($_m$_cs)"; fi
+done
+_l=$(ldd "$1" | awk '/libmpi.so.12 =>/ {print $3}')
+echo "npb_libmpi=$(readlink -f "$_l") md5=$(md5sum "$(readlink -f "$_l")" | cut -c1-32)"
+} > "$2/nodefacts_$h.txt" 2>&1
+grep -E "^=== NODE|^Thread|^Core|^Socket|^CPU\(s\)|^NUMA node[0-9]|numa_balancing|ulimit_l|npb_libmpi|state|^Cpus_allowed_list|^Mems_allowed_list|^cpuset" "$2/nodefacts_$h.txt" | sed "s/^/[$h] /"
+EOF
+chmod +x "$OUT/bin/nodefacts.sh"
+run step1_nodefacts "$T_GATE" 7 1 -- /bin/sh "$OUT/bin/nodefacts.sh" "$NPB/cg.$CLASS.x" "$OUT"
+cat "$OUT/step1_nodefacts.txt"
+_nfh=$(ls "$OUT"/nodefacts_compute0*.txt 2>/dev/null | wc -l)
+[ "$_nfh" = 7 ] || stop "node facts from $_nfh of 7 nodes"
+_badlib=$(grep -h "^npb_libmpi=" "$OUT"/nodefacts_compute0*.txt | grep -v -c "npb_libmpi=$LIBREAL md5=$LIBMPI_MD5")
+[ "$_badlib" = 0 ] || stop "NPB binary resolves a different libmpi on $_badlib node(s)"
+_nocs=$(grep -L "^Cpus_allowed_list" "$OUT"/nodefacts_compute0*.txt | wc -l)
+[ "$_nocs" = 0 ] || stop "Cpus_allowed_list missing from $_nocs node facts file(s)"
+
+# ---- 2. placement as launched
+run step2_hostname "$T_GATE" "$NP" - -- hostname
+_got=$(sed 's/\..*//' "$OUT/step2_hostname.txt" | grep -E '^compute[0-9]+$' | sort | uniq -c | awk '{ printf "%s:%s ", $2, $1 }' | sed 's/ $//')
+echo "launched: [$_got] expected [$EXPECT_SORTED]" | tee -a "$OUT/gate.txt"
+[ "$_got" = "$EXPECT_SORTED" ] || stop "launched placement differs"
+
+# ---- 3. MPI start-up, Pin-down
+senv pin
+# shellcheck disable=SC2086
+run step3_osu_init_pin "$T_GATE" "$NP" - $COMMON $ENV -- "$OSU_INIT"
+check_stats step3_osu_init_pin pin
+
+# ---- 4. rank map + binding + library + data check, each scheme
+EXPC=$(echo "$EXPECT" | tr ' ' ',')
+for s in $SCHEMES; do
+    senv "$s"
+    # shellcheck disable=SC2086
+    run "step4_rankmap_$s" "$T_GATE" "$NP" - $COMMON $ENV -- "$OUT/bin/mpi_rank_map" "$EXPC" "$LIBREAL"
+    grep -E "^RANKMAP_(HOST|DATA|RESULT)" "$OUT/step4_rankmap_$s.txt" | sed 's/^/   /'
+    grep -q "^RANKMAP_RESULT PASS" "$OUT/step4_rankmap_$s.txt" || stop "rank map / data check failed for $s"
+    check_stats "step4_rankmap_$s" "$s"
+done
+
+# ---- 5. NPB class B measurement: 3 repetitions, scheme order rotated
+for rep in $(seq 1 "$REPS"); do
+    case $rep in 1) ORDER="pin explicit basic optimal" ;; 2) ORDER="explicit basic optimal pin" ;; *) ORDER="basic optimal pin explicit" ;; esac
+    echo "repetition $rep order: $ORDER" | tee -a "$OUT/variants.txt"
+    for s in $ORDER; do
+        senv "$s"
+        for bm in $BMS; do
+            _t="${bm}_${CLASS}_${s}_r$rep"
+            # shellcheck disable=SC2086
+            run "$_t" "$T_NPB" "$NP" - $COMMON $ENV -- "$NPB/$bm.$CLASS.x"
+            grep -q -E "Verification *= *SUCCESSFUL" "$OUT/$_t.txt" || stop "$_t: NPB verification not SUCCESSFUL"
+            grep -q -E "Total processes *= *$NP" "$OUT/$_t.txt" || stop "$_t: not $NP processes"
+            echo "   verification=SUCCESSFUL time=$(grep -h 'Time in seconds' "$OUT/$_t.txt" | awk '{print $NF}')"
+            check_stats "$_t" "$s"
+        done
+    done
+done
+echo "===== ALL STEPS PASSED $(date) ====="
+echo "Results folder: $OUT"

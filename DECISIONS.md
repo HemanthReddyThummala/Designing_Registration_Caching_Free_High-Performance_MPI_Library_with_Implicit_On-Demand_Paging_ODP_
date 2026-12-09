@@ -323,6 +323,15 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
 - **Reporting:** the changed density (18–19 vs 16 per node) is documented. Only ratios to Pin-down from the same job are compared.
 - **Scripts:** 24b–27b replace 24–27, which must not be submitted (D-038).
 
+## D-049 (2026-12-09): priority is now speed to the frozen baseline; A3 reduced and prepared; A1-bibw and AWP closed as documentation
+- **Student's new priority:** finish the reproduction as quickly as reasonable and move to the extensions; no optional investigations.
+- **A2:** job 35505 (script 34, commit `a6de6f9`) was submitted once and is queued ("Not enough free nodes", other users hold nodes). It is **not** resubmitted.
+- **A3 reduced:** `35_npb128_classB.pbs` = four paper schemes only, 72 runs (6 benchmarks × 4 schemes × 3 repetitions, rotated order), same gates as A2. Diagnostic variants are dropped (already measured at 64 ranks). Estimate 35–45 min plus queue wait. **Not submitted**; needs approval after A2 passes. `25b` is superseded.
+- **A1-bibw closed:** the paper's Fig. 11 is uni-directional latency and bandwidth only. Documented as not part of the paper.
+- **AWP-ODC blocked:** no original version/source; no substitute run for the comparison; job 22 and AWP-ODC-SGT dropped.
+- **A4 (Graph500 SCALE 26)** follows A3 with its own approval; calibration limited to selecting a valid configuration.
+- **Freeze order** (Phase 2) and extension order (Phase 3) as in the student's message; nothing started.
+
 ## D-048 (2026-12-09): A2 binding verification revised (fixes A–C approved, D declined); still not submitted
 - **Student's question:** how does the rank-map test establish real CPU binding, given `MV2_ENABLE_AFFINITY=0`?
 - **Answer:** that setting is used only in the 2-rank OSU jobs (A1, Fig. 11) and in AWP. A2 and all earlier NPB/Graph500 jobs use MVAPICH2's default binding (evidence: script 10's comment, empty `EXTRA_ENV` in the NPB records, job 35357's binding banner). PBS `ncpus=20` does not pin CPUs.
