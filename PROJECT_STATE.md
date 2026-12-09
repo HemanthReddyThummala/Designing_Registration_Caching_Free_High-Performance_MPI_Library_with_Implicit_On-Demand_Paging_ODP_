@@ -1,6 +1,6 @@
 # PROJECT STATE
 
-_Last updated: 2026-12-09 (assistant) — **A1 done: job 35390** (final Fig. 11 paper-settings baseline, exit 0, 4/4 data checks PASS, 24/24 runs accepted; `reports/JOB_35390_FIG11_BASELINE.md`, D-046). Waiting for the student's next approval. Before: A1 prepared (`reports/A1_FIG11_BASELINE_PLAN.md`); Git cleanup plan (`reports/GIT_CLEANUP_PLAN.md`, not performed); E1 correctness notes (`reports/E1_CORRECTNESS_NOTES.md`); D-045. Before: completion audit and extension roadmap (D-044)._
+_Last updated: 2026-12-09 (assistant) — **A2 prepared, not submitted** (`cluster_scripts/34_npb128_startup.pbs`, `reports/A2_NPB128_STARTUP_PLAN.md`, D-047); A1 docs corrected (bidirectional bandwidth open; Git 1.8 provenance explained). Before: **A1 done: job 35390** (final Fig. 11 paper-settings baseline, exit 0, 4/4 data checks PASS, 24/24 runs accepted; `reports/JOB_35390_FIG11_BASELINE.md`, D-046). Waiting for the student's next approval. Before: A1 prepared (`reports/A1_FIG11_BASELINE_PLAN.md`); Git cleanup plan (`reports/GIT_CLEANUP_PLAN.md`, not performed); E1 correctness notes (`reports/E1_CORRECTNESS_NOTES.md`); D-045. Before: completion audit and extension roadmap (D-044)._
 
 ## Reproduction objective
 Reproduce and evaluate, as faithfully as our cluster allows, the HiPC 2017 paper

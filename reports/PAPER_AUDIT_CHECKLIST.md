@@ -47,7 +47,7 @@ Evidence: job reports in `reports/`, decisions in `DECISIONS.md`.
 | Fewer page faults with Optimal than Basic (Sec. V-C) | **R** (micro) | Job 35253 bandwidth run: Basic 6 402 vs Optimal 719 faults. Application level: NPB counters (jobs 35255/35263). |
 
 ## B2. Completion criterion (2026-12-09, D-044)
-The completion criterion and the list of remaining essential items (A1–A6) are in `reports/REPRODUCTION_COMPLETION_AUDIT.md`. The `pf4` / job 32 work is optional and does not block the freeze. A1 (final Fig. 11 baseline) is **done**: job 35390, `reports/JOB_35390_FIG11_BASELINE.md` (D-046).
+The completion criterion and the list of remaining essential items (A1–A6) are in `reports/REPRODUCTION_COMPLETION_AUDIT.md`. The `pf4` / job 32 work is optional and does not block the freeze. A1 (final Fig. 11 baseline) is **done for Fig. 11a latency and Fig. 11b bandwidth**: job 35390, `reports/JOB_35390_FIG11_BASELINE.md` (D-046). **Bidirectional bandwidth was not measured; that item stays open and is not marked complete** (audit row A1-bibw).
 
 ## C. Open gaps (cycle: identify → classify → fix → check → measure → compare)
 

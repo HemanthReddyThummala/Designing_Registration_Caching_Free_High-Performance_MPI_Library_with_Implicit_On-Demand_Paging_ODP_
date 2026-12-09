@@ -323,6 +323,24 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
 - **Reporting:** the changed density (18–19 vs 16 per node) is documented. Only ratios to Pin-down from the same job are compared.
 - **Scripts:** 24b–27b replace 24–27, which must not be submitted (D-038).
 
+## D-047 (2026-12-09): A1 documentation corrected; A2 = 128-rank start-up and correctness smoke test (prepared, not submitted)
+- **Student accepted A1 (job 35390) as complete** and asked for three documentation fixes, now done:
+  - **Bidirectional bandwidth:** marked as not measured and open, not complete (audit row A1-bibw, checklist).
+  - **Git 1.8 and the commit:** the job report explains the limitation and how the commit was read from `.git`.
+  - **Final analysis:** must show all three repetitions and the bimodal Basic sizes, not only means (job report Sec. 5, final report Sec. 6).
+- **A2 redefined** by the student as a short start-up and correctness smoke test at 128 ranks:
+  - compute00–06 with 19+19+18×5 ranks; compute07 never;
+  - no NPB class B.
+- **Prepared:** `cluster_scripts/34_npb128_startup.pbs`, new test program `mpi/tests/mpi_rank_map.c` (test code only), plan `reports/A2_NPB128_STARTUP_PLAN.md`.
+- **The job checks at runtime:** the allocation and node-file counts; the libmpi md5; the node CPU topology (via `mpiexec`, since `pbsdsh` output is lost, job 35313); which libmpi the NPB binary resolves to on every node; the launched placement; and, for every rank and scheme, its binding, physical core, library and the data check. It then runs NPB class A CG/EP/IS/MG once per scheme.
+- **Rules:** the first failure stops the job; timeouts are 120 s / 240 s; walltime 30 min.
+- **Why the check is needed:**
+  - binding has so far been seen only on compute00;
+  - compute05 has SMT, with unmeasured numbering;
+  - login-node `LD_LIBRARY_PATH` resolves the NPB binaries to Intel MPI.
+- `24b_npb128_n7_smoke.pbs` is superseded and must not be submitted.
+- **Not submitted.**
+
 ## D-046 (2026-12-09): A1 approved for exactly one submission; fuller provenance; repetitions reported individually
 - **Student's approval** with two requirements:
   1. `provenance.txt` must record the repository commit actually used by the job, the patch 0001 commit (`3510b11`), the libmpi checksum, the build-log path and the exact PBS script and job configuration;

@@ -434,3 +434,19 @@ Newest entries at the bottom. Never delete old entries.
 - **Variation:** Pin-down/Explicit/Optimal mostly within a few per cent. Basic is bimodal at 512 KB–2 MB (one repetition differs, CV up to 39 %).
 - **Deviations:** git-based provenance fields empty (git 1.8, no `-C`); the commit was recorded directly from `.git`, and patch `3510b11` verified afterwards. The spool copy of the script was not copied.
 - Report: `reports/JOB_35390_FIG11_BASELINE.md`. Raw data: `results/fig11base_35390/` (git-ignored) and on the cluster.
+
+## 2026-12-09 (night) — A1 accepted; documentation corrected; A2 prepared (assistant; nothing submitted)
+- **The student accepted A1 (job 35390) as complete.**
+- **Documentation fixes:**
+  - bidirectional bandwidth is recorded as not measured and open (audit row A1-bibw, checklist);
+  - the Git 1.8 limitation and how the commit was read from `.git` are explained in the job 35390 report;
+  - the rule that all three repetitions and the bimodal Basic values must appear is written into the job report and the final-report section.
+- **A2 investigation (read-only):**
+  - `pbsnodes`: compute00–06 free; `ncpus` 40 on compute00 and compute05 (SMT), 20 on the rest.
+  - The only binding evidence so far (job 35357) covers compute00 alone.
+  - The NPB binaries have RUNPATH to our install, but the login-node `LD_LIBRARY_PATH` (Intel MPI) wins: `ldd` there resolves Intel's `libmpi.so.12`.
+  - At 64 ranks, Basic needed 157 s for FT and 25–34 s for LU in class A.
+- **A2 prepared:**
+  - `cluster_scripts/34_npb128_startup.pbs`, `mpi/tests/mpi_rank_map.c`, `reports/A2_NPB128_STARTUP_PLAN.md`;
+  - checked with `sh`/`bash --posix`/`dash -n`; the C file compiles cleanly with our `mpicc` (login node, compile only, scratch removed); the parsers were tested on synthetic files.
+  - `24b` is marked superseded. **D-047.** Waiting for approval.

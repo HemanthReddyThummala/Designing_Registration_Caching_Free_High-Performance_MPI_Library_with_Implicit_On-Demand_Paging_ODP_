@@ -14,6 +14,9 @@ _Written 2026-12-09. Job script `cluster_scripts/33_fig11_baseline.pbs` (D-045, 
 | Mechanism counters | Pin-down: 9 registrations, ≈ 11.4 MB pinned peak; Explicit-ODP: 9 ODP MRs, ≈ 3 MB; Basic and Optimal: 1 implicit registration, 0 bytes pinned; Optimal: 63 364 prefetches, 63 360 zero-copy receives, 0 failures (bandwidth run) |
 
 ## 2. Provenance (requirement 1 of D-046)
+
+**How the repository commit was obtained (Git 1.8 limitation).** The compute nodes run git 1.8.3.1, which has no `git -C <dir>` option (added in git 1.8.5). Every provenance line in the job script that used `git -C` therefore failed: "repo commit used by the job" is empty, the working-tree status printed a git usage message, and "patch 0001 last-changing commit" is empty. The repository commit was obtained **independently of git**: the script reads `.git/HEAD` (`ref: refs/heads/master`) and then the file `.git/refs/heads/master`, which contains `4d2f088158e03b42ce2a22fceb7de80ee2553ece`. That is the commit pulled on the login node (clean working tree) immediately before submission, and the job-script copy in the results has the same md5 as the file at that commit. The patch 0001 commit was then verified afterwards on the laptop: the patch at `3510b11` and at `4d2f088` has the same md5 as the one the job recorded (`52edf434…`), and `git log -1 4d2f088 -- <patch>` gives `3510b11`. Future job scripts use `git --git-dir=<repo>/.git --work-tree=<repo>`, which git 1.8 supports.
+
 | Item | Recorded in `provenance.txt` | Note |
 |---|---|---|
 | Library | `libmpi.so.12.1.1` md5 `576b17f3411046ad5968bd711d72b941` = expected; built 2026-12-07 22:13:19 | the job would have stopped otherwise |
@@ -63,6 +66,9 @@ _Written 2026-12-09. Job script `cluster_scripts/33_fig11_baseline.pbs` (D-045, 
 All 23 sizes, with min–max and sd, are in `results/fig11base_35390/analysis_fig11_baseline.md`. `*` = one repetition differs strongly (Sec. 5).
 
 ## 5. Three-repetition variation (requirement 2 of D-046)
+
+**Rule for the final analysis:** every A1 figure and table shows the three individual repetitions (points or r1/r2/r3 values) next to any mean. For Basic at 512 KB–2 MB the mean is never shown alone; the bimodal values are shown and described.
+
 Coefficient of variation (sample sd / mean, n = 3) over the 23 sizes:
 
 | Scheme | Latency: median / max CV | Bandwidth: median / max CV |

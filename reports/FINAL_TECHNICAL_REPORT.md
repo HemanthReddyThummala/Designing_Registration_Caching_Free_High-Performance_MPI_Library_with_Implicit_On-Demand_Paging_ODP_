@@ -92,6 +92,9 @@ We rebuilt this inside **MVAPICH2 2.3.7** (the authors' build is not public) and
 
 ## 6. MPI micro-benchmarks (Fig. 11, Fig. 13 idea)
 
+> **Final Fig. 11 baseline = job 35390 (A1, D-046), `reports/JOB_35390_FIG11_BASELINE.md`.** Paper settings, validated build, 3 repetitions. The final version of this section reports all three repetitions per scheme and size (not only means) and the bimodal Basic behaviour at 512 KB–2 MB (one repetition of three differs, CV up to 39 %). Bidirectional bandwidth was not measured. The numbers below from earlier jobs are history and diagnosis.
+
+
 ### 6.1 Correctness
 Every variant passes `mpi_odp_check`: 1 B–4 MB, fresh buffers, windows of 16 messages, unexpected messages, 0 errors (jobs 35252, 35262).
 
