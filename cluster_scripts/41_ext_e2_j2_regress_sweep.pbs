@@ -1,0 +1,100 @@
+#!/bin/bash
+#==============================================================================
+# 41_ext_e2_j2_regress_sweep.pbs - EXTENSION E2 (L1), job J2: regression + sweep.
+#     PREPARED, NOT SUBMITTED. Needs the student's separate approval, and J1 must have passed.
+#
+# (a) Regression (E2 OFF): the A1 measurement (OSU latency + bandwidth, 1 B-4 MB,
+#     four paper schemes in paper settings) with the FROZEN install and with the
+#     EXTENSION install (E2 off, default) in the SAME job, 3 repetitions, so that
+#     the extension-disabled build is compared with the frozen build under identical
+#     conditions (and afterwards with job 35390).
+# (b) Threshold sweep, Optimal scheme, extension install:
+#       L0  MV2_INTER_NODE_R3_THRESHOLD = 64K, 128K, 256K, 512K (existing MVAPICH2 knob)
+#       L1  MV2_ODP_EXT_ADAPTIVE=calibrate (our extension)
+#     Basic and paper-Optimal baselines are the (a) runs of the extension install.
+# Order: data check per variant (STOP on failure); then 3 repetitions of all 13
+#     variants, the variant order rotated per repetition. Any failure STOPS the job.
+# Nodes: compute00 + compute01, whole nodes, exclusive, 1 rank per node.
+# Estimate: 25-35 min; walltime 1 h 15 min.
+# Results: /home/student4/.pbs_route/output/odp_results/e2j2_<JOBID>/
+#==============================================================================
+#PBS -N odp_e2_j2
+#PBS -q workq
+#PBS -l select=1:ncpus=20:mpiprocs=20:host=compute00+1:ncpus=20:mpiprocs=20:host=compute01
+#PBS -l place=scatter:excl
+#PBS -l walltime=01:15:00
+#PBS -j oe
+
+set -u
+DEFAULT_REPO=/home/student4/BT2024105/ext_clone
+REPS=3
+REPO_ROOT=""
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    if [ -n "$cand" ] && [ -f "$cand/cluster_scripts/lib_pair.sh" ] && [ -d "$cand/mpi/patches_ext" ]; then
+        REPO_ROOT=$(cd "$cand" && pwd -P); break
+    fi
+done
+[ -n "$REPO_ROOT" ] || { echo "ERROR: extension repository not found"; exit 1; }
+cd "$REPO_ROOT" || exit 1
+echo "===== job start $(date) on $(hostname); id=$(id -un); repo=$REPO_ROOT"
+. "$REPO_ROOT/cluster_scripts/lib_pair.sh" || exit 1
+results_init e2j2 || exit 1
+start_job_log
+stop() { echo "STOPPING: $*"; echo "===== STOPPED $(date) ====="; exit 1; }
+. "$REPO_ROOT/cluster_scripts/lib_ext_gate.sh" || exit 1
+ext_gate_nodes
+ext_gate_provenance
+
+mkdir -p "$OUT/bin/frozen" "$OUT/bin/ext"
+use_install frozen; mpiexec -info 2>&1 | grep -i "Launchers available" | grep -q -w pbs || stop "no PBS launcher (frozen)"
+mpicc -O2 -std=gnu99 -o "$OUT/bin/frozen/mpi_odp_check" mpi/tests/mpi_odp_check.c || stop "compile (frozen) failed"
+use_install ext; mpiexec -info 2>&1 | grep -i "Launchers available" | grep -q -w pbs || stop "no PBS launcher (ext)"
+mpicc -O2 -std=gnu99 -o "$OUT/bin/ext/mpi_odp_check" mpi/tests/mpi_odp_check.c || stop "compile (ext) failed"
+OSU_F="$MPI_FROZEN/libexec/osu-micro-benchmarks/mpi/pt2pt"; OSU_E="$MPI_EXT/libexec/osu-micro-benchmarks/mpi/pt2pt"
+for d in "$OSU_F" "$OSU_E"; do [ -x "$d/osu_latency" ] && [ -x "$d/osu_bw" ] || stop "OSU benchmarks missing in $d"; done
+
+# variant table: name|install|scheme|extra env
+VARIANTS="f_pin|frozen|pin| f_explicit|frozen|explicit| f_basic|frozen|basic| f_optimal|frozen|optimal|
+e_pin|ext|pin| e_explicit|ext|explicit| e_basic|ext|basic| e_optimal|ext|optimal|
+e_opt_t64k|ext|optimal|MV2_INTER_NODE_R3_THRESHOLD=65536 e_opt_t128k|ext|optimal|MV2_INTER_NODE_R3_THRESHOLD=131072
+e_opt_t256k|ext|optimal|MV2_INTER_NODE_R3_THRESHOLD=262144 e_opt_t512k|ext|optimal|MV2_INTER_NODE_R3_THRESHOLD=524288
+e_opt_cal|ext|optimal|MV2_ODP_EXT_ADAPTIVE=calibrate"
+VARIANTS=$(echo "$VARIANTS" | tr -s ' \n' '  ' | sed 's/ $//')
+echo "$VARIANTS" | tr ' ' '\n' > "$OUT/variants.txt"
+NV=$(echo "$VARIANTS" | wc -w)
+[ "$NV" = 13 ] || stop "expected 13 variants, got $NV"
+
+setvar() {   # setvar <name|install|scheme|extra>
+    V_NAME=${1%%|*}; _r=${1#*|}; V_INST=${_r%%|*}; _r=${_r#*|}; V_SCHEME=${_r%%|*}; V_EXTRA=${_r#*|}
+    use_install "$V_INST"; senv "$V_SCHEME"
+    if [ "$V_INST" = frozen ]; then V_OSU=$OSU_F; V_BIN="$OUT/bin/frozen"; else V_OSU=$OSU_E; V_BIN="$OUT/bin/ext"; fi
+}
+for v in $VARIANTS; do
+    setvar "$v"
+    # shellcheck disable=SC2086
+    mrun "check_$V_NAME" 2 1 $COMMON $ENV $V_EXTRA -- "$V_BIN/mpi_odp_check"
+    grep -q "^MPI_ODP_CHECK errors=0 PASS" "$OUT/check_$V_NAME.txt" || stop "check_$V_NAME failed"
+    case $V_EXTRA in *calibrate*) grep -q "MV2_ODP_EXT_E2: threshold [0-9]* bytes" "$OUT/check_$V_NAME.txt" || stop "calibration did not set a threshold ($V_NAME)" ;; esac
+done
+
+rot() {   # rot <k> : the variant list rotated by k positions
+    echo "$VARIANTS" | tr ' ' '\n' | awk -v k="$1" '{a[NR]=$0} END{for(i=0;i<NR;i++) print a[((i+k)%NR)+1]}'
+}
+for rep in $(seq 1 $REPS); do
+    k=$(( (rep - 1) * 4 ))
+    echo "repetition $rep rotation $k: $(rot $k | sed 's/|.*//' | tr '\n' ' ')" | tee -a "$OUT/variants.txt"
+    for v in $(rot $k); do
+        setvar "$v"
+        # shellcheck disable=SC2086
+        mrun "latency_${V_NAME}_r$rep" 2 1 $COMMON $ENV $V_EXTRA -- "$V_OSU/osu_latency" -m 1:4194304 -i 1000 -x 200
+        grep -q "^4194304 " "$OUT/latency_${V_NAME}_r$rep.txt" || stop "latency_${V_NAME}_r$rep incomplete"
+        # shellcheck disable=SC2086
+        mrun "bw_${V_NAME}_r$rep" 2 1 $COMMON $ENV $V_EXTRA -- "$V_OSU/osu_bw" -m 1:4194304 -i 100 -x 10
+        grep -q "^4194304 " "$OUT/bw_${V_NAME}_r$rep.txt" || stop "bw_${V_NAME}_r$rep incomplete"
+        case $V_EXTRA in *calibrate*) grep -q "FALLBACK" "$OUT/latency_${V_NAME}_r$rep.txt" && echo "NOTE: calibration fell back in latency_${V_NAME}_r$rep" ;; esac
+    done
+done
+echo "===== calibration thresholds ====="
+grep -h "MV2_ODP_EXT_E2: threshold\|MV2_ODP_EXT_E2: FALLBACK" "$OUT"/*e_opt_cal*.txt | tee "$OUT/calibration_summary.txt"
+echo "===== DONE $(date) ====="
+echo "Results folder: $OUT"
