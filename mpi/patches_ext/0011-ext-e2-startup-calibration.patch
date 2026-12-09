@@ -134,7 +134,7 @@ index bffa7cd..816a325 100644
 +    return mv2_zsr_n_send;
 +}
 diff --git a/src/mpid/ch3/channels/mrail/src/gen2/ibv_rndv.c b/src/mpid/ch3/channels/mrail/src/gen2/ibv_rndv.c
-index d66904c..971d717 100644
+index d66904c..c9ae4b5 100644
 --- a/src/mpid/ch3/channels/mrail/src/gen2/ibv_rndv.c
 +++ b/src/mpid/ch3/channels/mrail/src/gen2/ibv_rndv.c
 @@ -19,6 +19,7 @@
@@ -145,7 +145,7 @@ index d66904c..971d717 100644
  
  #undef DEBUG_PRINT
  #ifdef DEBUG
-@@ -1076,3 +1077,212 @@ void get_wall_time(double *t)
+@@ -1076,3 +1077,211 @@ void get_wall_time(double *t)
      *t = (double) (tv.tv_sec - sec_base) * 1.0 + 
          (double) tv.tv_usec * 1.0e-6;
  }
@@ -324,8 +324,7 @@ index d66904c..971d717 100644
 +            bc[0] = t; bc[1] = st; bc[2] = (long) (cal_ms * 1000.0);
 +            if (proto_bad)
 +                fprintf(stderr, "MV2_ODP_EXT_E2: protocol self-check failed: %ld ZSR sends in copy blocks, "
-+                        "%ld zero-copy blocks without the expected ZSR sends
-+", copy_zsr, zc_zsr_missing);
++                        "%ld zero-copy blocks without the expected ZSR sends\n", copy_zsr, zc_zsr_missing);
 +        }
 +    }
 +
