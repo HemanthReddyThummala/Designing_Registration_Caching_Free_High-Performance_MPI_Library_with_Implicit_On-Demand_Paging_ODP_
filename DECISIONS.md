@@ -323,6 +323,19 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
 - **Reporting:** the changed density (18–19 vs 16 per node) is documented. Only ratios to Pin-down from the same job are compared.
 - **Scripts:** 24b–27b replace 24–27, which must not be submitted (D-038).
 
+## D-046 (2026-12-09): A1 approved for exactly one submission; fuller provenance; repetitions reported individually
+- **Student's approval** with two requirements:
+  1. `provenance.txt` must record the repository commit actually used by the job, the patch 0001 commit (`3510b11`), the libmpi checksum, the build-log path and the exact PBS script and job configuration;
+  2. all three repetitions are kept and their variation reported. The "A1 min–max widened by 3 %" rule is only an extension validation gate, **not** proof of statistical equivalence.
+- **Script change (recording only; experiment, schemes and settings unchanged):** the provenance block now also writes:
+  - the commit, both from `git` and read directly from `.git`, since jobs run as student3;
+  - the working-tree status;
+  - the patch 0001 last-changing commit and the list of patches;
+  - `mpi_work/logs/{configure,make,install}.log` with md5 and time;
+  - the configure line, the PBS job id, queue and node file, the script md5;
+  - copies of the job script.
+- **Submit once; no automatic resubmission.** On any failure, stop and report.
+
 ## D-045 (2026-12-09): A1 prepared (not submitted); Git cleanup and E1 correctness planned
 - **Student's decisions:** agrees with the completion criteria, the three Git decisions (move `pf4` off `master` before the tag, `master` = main branch, diagnostic variants stay) and the E1 → E2 order.
 - **A1 prepared:** `cluster_scripts/33_fig11_baseline.pbs`, `analysis/fig11_baseline_stats.py`, `reports/A1_FIG11_BASELINE_PLAN.md`.

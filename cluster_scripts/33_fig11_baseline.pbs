@@ -1,8 +1,8 @@
 #!/bin/bash
 #==============================================================================
 # 33_fig11_baseline.pbs - A1: final Fig. 11 baseline of the frozen reproduction
-#     (REPRODUCTION_COMPLETION_AUDIT.md A1, D-045). PREPARED, NOT SUBMITTED -
-#     needs the student's explicit approval.
+#     (REPRODUCTION_COMPLETION_AUDIT.md A1, D-045). Approved 2026-12-09 for
+#     exactly one submission (D-046).
 #
 # What:  OSU latency and bandwidth, 1 B - 4 MB, the FOUR PAPER SCHEMES in their
 #        paper settings only (no named variants, no extensions):
@@ -69,8 +69,29 @@ _md5=$(md5sum "$MPI/lib/libmpi.so.12.1.1" | cut -c1-32)
 echo "libmpi md5: $_md5 (expected $LIBMPI_MD5)" | tee "$OUT/provenance.txt"
 [ "$_md5" = "$LIBMPI_MD5" ] || stop "libmpi is not the validated build"
 ls -l --time-style=full-iso "$MPI/lib/libmpi.so.12.1.1" >> "$OUT/provenance.txt"
-echo "repo commit: $(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null)" >> "$OUT/provenance.txt"
-echo "patch 0001 md5: $(md5sum mpi/patches/0001-odp-registration-modes.patch | cut -c1-32)" >> "$OUT/provenance.txt"
+{
+    echo "repo commit used by the job: $(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null)"
+    _ref=$(sed 's/^ref: //' "$REPO_ROOT/.git/HEAD")
+    echo "repo commit read from .git ($_ref): $(cat "$REPO_ROOT/.git/$_ref" 2>/dev/null || grep " $_ref\$" "$REPO_ROOT/.git/packed-refs" | cut -c1-40)"
+    echo "repo working-tree changes (empty = clean):"; git -C "$REPO_ROOT" status --porcelain 2>&1
+    echo "patch 0001 md5: $(md5sum mpi/patches/0001-odp-registration-modes.patch | cut -c1-32)"
+    echo "patch 0001 last-changing commit: $(git -C "$REPO_ROOT" log -1 --format='%h %ci' -- mpi/patches/0001-odp-registration-modes.patch 2>/dev/null) (expected 3510b11)"
+    echo "patches in repo: $(ls mpi/patches)"
+    _bl=/home/student4/BT2024105/mpi_work/logs
+    echo "build logs (2026-12-07 rebuild: make.log, install.log; configure.log from 2026-12-05): $_bl"
+    for _f in configure.log make.log install.log; do
+        echo "  $(md5sum "$_bl/$_f" | cut -c1-32)  $(ls -l --time-style=full-iso "$_bl/$_f")"
+    done
+    echo "configure line recorded by the install:"; "$MPI/bin/mpichversion" 2>/dev/null | grep -i configure
+    echo "PBS job: ${PBS_JOBID:-?} queue ${PBS_QUEUE:-?} name ${PBS_JOBNAME:-?}"
+    echo "PBS node file:"; cat "$PBS_NODEFILE"
+    echo "job script md5 (repo copy): $(md5sum cluster_scripts/33_fig11_baseline.pbs | cut -c1-32)"
+    echo "job script md5 (as run, \$0=$0): $(md5sum "$0" 2>/dev/null | cut -c1-32)"
+    echo "REPS=$REPS; run timeout 300 s; mpiexec -launcher pbs -n 2 -ppn 1"
+} >> "$OUT/provenance.txt" 2>&1
+cp cluster_scripts/33_fig11_baseline.pbs "$OUT/job_script_33_fig11_baseline.pbs"
+cp "$0" "$OUT/job_script_as_run.pbs" 2>/dev/null
+cat "$OUT/provenance.txt"
 export PATH="$MPI/bin:$PATH"
 export LD_LIBRARY_PATH="$MPI/lib:${LD_LIBRARY_PATH:-}"
 echo "===== MPI: $(mpichversion 2>/dev/null | head -1) from $MPI"
