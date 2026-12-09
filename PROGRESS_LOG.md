@@ -450,3 +450,17 @@ Newest entries at the bottom. Never delete old entries.
   - `cluster_scripts/34_npb128_startup.pbs`, `mpi/tests/mpi_rank_map.c`, `reports/A2_NPB128_STARTUP_PLAN.md`;
   - checked with `sh`/`bash --posix`/`dash -n`; the C file compiles cleanly with our `mpicc` (login node, compile only, scratch removed); the parsers were tested on synthetic files.
   - `24b` is marked superseded. **D-047.** Waiting for approval.
+
+## 2026-12-09 (late night) — A2 binding verification revised, D-048 (assistant; nothing submitted)
+- **Student's binding question answered:** A2 uses MVAPICH2's default binding, not `MV2_ENABLE_AFFINITY=0` (that is only in the 2-rank OSU jobs and AWP). PBS `ncpus` does not pin CPUs. Fixes A, B and C approved; D declined.
+- **Changes:**
+  - `34_npb128_startup.pbs`: inherited-environment record and guard; CPU-set facts in the node facts, with a check that they are present; `MV2_SHOW_CPU_BINDING` removed from step 3.
+  - `mpi_rank_map.c`: physical-core binding and sharing checks through `evaluate()`; per-CPU topology and per-thread masks recorded; `sched_getcpu` recorded only.
+  - The A2 plan is updated.
+- **Tests:**
+  - `sh`/`bash --posix`/`dash -n` OK; `mpicc` and `gcc` with `-Wall -Wextra`: 0 warnings.
+  - Unit tests 13/13 as expected, including injected core-sharing and affinity failures.
+  - Shell tests of the env guard, the CPU-set check, the node-file counts and the stats check: all as expected.
+  - Node-facts trial on the login node (read-only) worked; it showed Intel MPI resolution under the login environment, which the job detects. Scratch removed.
+  - The allocation sums to 128 ranks on compute00–06.
+- Waiting for the student's approval to submit A2.

@@ -1,7 +1,7 @@
 #!/bin/sh
 #==============================================================================
 # 34_npb128_startup.pbs - A2: 128-rank start-up and correctness smoke test on
-#     compute00-06 (REPRODUCTION_COMPLETION_AUDIT.md A2, D-047).
+#     compute00-06 (REPRODUCTION_COMPLETION_AUDIT.md A2, D-047, D-048).
 #     PREPARED, NOT SUBMITTED - needs the student's explicit approval.
 #
 # NOT a measurement: no NPB class B, no repetitions, no timings reported as
@@ -18,13 +18,18 @@
 #   every rank maps that library.
 # Schemes: the four paper schemes, paper settings, COMMON as in all NPB jobs.
 # Steps (each with its own timeout; the FIRST failure stops the job):
-#   0  node set, exclusivity, PBS_NODEFILE counts; provenance
+#   0  node set, exclusivity, PBS_NODEFILE counts; provenance; inherited
+#      environment recorded, STOP if it carries an MVAPICH2 binding variable
+#      (binding must be MVAPICH2's default, identical in steps 4 and 5;
+#      no explicit CPU mapping anywhere, no MV2_SHOW_CPU_BINDING)
 #   1  node facts on all 7 nodes (1 task per node via mpiexec; read-only):
 #      CPU topology (lscpu, SMT siblings), NUMA, ulimit -l, memory, load,
-#      HCA state, which libmpi the NPB binary resolves to in the job env
+#      HCA state, which libmpi the NPB binary resolves to in the job env,
+#      the task's Cpus_allowed_list / Mems_allowed_list and cpuset/cgroup
 #   2  128 x hostname           (placement as launched)
 #   3  128 x osu_init, Pin-down  (MPI start-up)
-#   4  128 x mpi_rank_map, each scheme (placement, binding, library, data)
+#   4  128 x mpi_rank_map, each scheme (placement, binding from
+#      sched_getaffinity after MPI_Init, physical-core sharing, library, data)
 #   5  NPB class A CG EP IS MG, each scheme, 1 run (NPB verification)
 # Timeouts: steps 1-4 120 s each, step 5 240 s each; walltime 30 min.
 # Estimate: 6-10 min if everything passes; < 3 min to a stop on a hang.
@@ -106,6 +111,14 @@ cp cluster_scripts/34_npb128_startup.pbs "$OUT/job_script_34_npb128_startup.pbs"
 cat "$OUT/provenance.txt"
 [ "$_md5" = "$LIBMPI_MD5" ] || stop "libmpi is not the validated build"
 
+# inherited environment (hydra passes it to every rank): record it, and STOP if
+# it carries a variable that would change MVAPICH2's default binding
+env | grep -E '^(MV2_|OMP_|HYDRA_|I_MPI_|GOMP_|KMP_|LD_LIBRARY_PATH=|LD_PRELOAD=)' | sort > "$OUT/inherited_env.txt"
+echo "inherited environment ($(wc -l < "$OUT/inherited_env.txt") lines): inherited_env.txt"
+if grep -E '^(MV2_ENABLE_AFFINITY|MV2_CPU_MAPPING|MV2_CPU_BINDING_POLICY|MV2_CPU_BINDING_LEVEL|MV2_HYBRID_BINDING_POLICY|MV2_THREADS_PER_PROCESS|MV2_SHOW_CPU_BINDING|LD_PRELOAD)=' "$OUT/inherited_env.txt"; then
+    stop "inherited environment sets an MVAPICH2 binding variable or LD_PRELOAD (see inherited_env.txt)"
+fi
+
 export PATH="$MPI/bin:$PATH"
 export LD_LIBRARY_PATH="$MPI/lib:${LD_LIBRARY_PATH:-}"
 mpiexec -info 2>&1 | grep -i -E "Version|Launchers available" | tee "$OUT/hydra_info.txt"
@@ -126,7 +139,7 @@ senv() {   # paper settings only
         *) stop "unknown scheme $1" ;;
     esac
 }
-echo "common: $COMMON" > "$OUT/variants.txt"
+echo "common (steps 3, 4 and 5 identical; no binding variable): $COMMON" > "$OUT/variants.txt"
 for s in $SCHEMES; do senv "$s"; echo "== $s : $ENV" >> "$OUT/variants.txt"; done
 
 run() {   # run <tag> <timeout> <np> <ppn or -> <env...> -- <program and args>
@@ -179,10 +192,18 @@ echo "numa_balancing=$(cat /proc/sys/kernel/numa_balancing 2>/dev/null) thp=$(ca
 echo "ulimit_l=$(ulimit -l) load=$(cut -d' ' -f1-3 /proc/loadavg) mem_avail_kb=$(awk '/MemAvailable/ {print $2}' /proc/meminfo) online=$(cat /sys/devices/system/cpu/online)"
 ibv_devinfo -d mlx5_0 2>&1 | grep -E "fw_ver|state|active_mtu" | tr -s ' \t' ' '
 echo "OMP_NUM_THREADS=${OMP_NUM_THREADS:-unset}"
+echo "--- CPU set of this PBS task (before any MPI binding):"
+grep -E '^(Cpus_allowed_list|Mems_allowed_list)' /proc/self/status
+echo "cgroup: $(paste -sd' ' /proc/self/cgroup)"
+echo "cpuset_line: $(grep -i cpuset /proc/self/cgroup | paste -sd' ' -)"
+_cs=$(grep -i cpuset /proc/self/cgroup | head -1 | cut -d: -f3)
+for _m in /sys/fs/cgroup/cpuset /dev/cpuset; do
+    if [ -n "$_cs" ] && [ -r "$_m$_cs/cpuset.cpus" ]; then echo "cpuset.cpus=$(cat "$_m$_cs/cpuset.cpus") cpuset.mems=$(cat "$_m$_cs/cpuset.mems") ($_m$_cs)"; fi
+done
 _l=$(ldd "$1" | awk '/libmpi.so.12 =>/ {print $3}')
 echo "npb_libmpi=$(readlink -f "$_l") md5=$(md5sum "$(readlink -f "$_l")" | cut -c1-32)"
 } > "$2/nodefacts_$h.txt" 2>&1
-grep -E "^=== NODE|^Thread|^Core|^Socket|^CPU\(s\)|^NUMA node[0-9]|numa_balancing|ulimit_l|npb_libmpi|state" "$2/nodefacts_$h.txt" | sed "s/^/[$h] /"
+grep -E "^=== NODE|^Thread|^Core|^Socket|^CPU\(s\)|^NUMA node[0-9]|numa_balancing|ulimit_l|npb_libmpi|state|^Cpus_allowed_list|^Mems_allowed_list|^cpuset" "$2/nodefacts_$h.txt" | sed "s/^/[$h] /"
 EOF
 chmod +x "$OUT/bin/nodefacts.sh"
 run step1_nodefacts "$T_GATE" 7 1 -- /bin/sh "$OUT/bin/nodefacts.sh" "$NPB/cg.A.x" "$OUT"
@@ -191,6 +212,8 @@ _nfh=$(ls "$OUT"/nodefacts_compute0*.txt 2>/dev/null | wc -l)
 [ "$_nfh" = 7 ] || stop "node facts from $_nfh of 7 nodes"
 _badlib=$(grep -h "^npb_libmpi=" "$OUT"/nodefacts_compute0*.txt | grep -v -c "npb_libmpi=$LIBREAL md5=$LIBMPI_MD5")
 [ "$_badlib" = 0 ] || stop "NPB binary resolves a different libmpi on $_badlib node(s)"
+_nocs=$(grep -L "^Cpus_allowed_list" "$OUT"/nodefacts_compute0*.txt | wc -l)
+[ "$_nocs" = 0 ] || stop "Cpus_allowed_list missing from $_nocs node facts file(s)"
 
 # ---- 2. placement as launched
 run step2_hostname "$T_GATE" "$NP" - -- hostname
@@ -201,7 +224,7 @@ echo "launched: [$_got] expected [$EXPECT_SORTED]" | tee -a "$OUT/gate.txt"
 # ---- 3. MPI start-up, Pin-down
 senv pin
 # shellcheck disable=SC2086
-run step3_osu_init_pin "$T_GATE" "$NP" - $COMMON $ENV MV2_SHOW_CPU_BINDING=1 -- "$OSU_INIT"
+run step3_osu_init_pin "$T_GATE" "$NP" - $COMMON $ENV -- "$OSU_INIT"
 check_stats step3_osu_init_pin pin
 
 # ---- 4. rank map + binding + library + data check, each scheme

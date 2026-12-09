@@ -323,6 +323,20 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
 - **Reporting:** the changed density (18–19 vs 16 per node) is documented. Only ratios to Pin-down from the same job are compared.
 - **Scripts:** 24b–27b replace 24–27, which must not be submitted (D-038).
 
+## D-048 (2026-12-09): A2 binding verification revised (fixes A–C approved, D declined); still not submitted
+- **Student's question:** how does the rank-map test establish real CPU binding, given `MV2_ENABLE_AFFINITY=0`?
+- **Answer:** that setting is used only in the 2-rank OSU jobs (A1, Fig. 11) and in AWP. A2 and all earlier NPB/Graph500 jobs use MVAPICH2's default binding (evidence: script 10's comment, empty `EXTRA_ENV` in the NPB records, job 35357's binding banner). PBS `ncpus=20` does not pin CPUs.
+- **Fix A:** the inherited environment is recorded (`inherited_env.txt`). The job stops on `MV2_ENABLE_AFFINITY`, `MV2_CPU_MAPPING`, `MV2_CPU_BINDING_POLICY`, `MV2_CPU_BINDING_LEVEL`, `MV2_HYBRID_BINDING_POLICY`, `MV2_THREADS_PER_PROCESS`, `MV2_SHOW_CPU_BINDING` or `LD_PRELOAD`.
+- **Fix B (`mpi_rank_map.c`):**
+  - Reads `sched_getaffinity` after `MPI_Init`; `sched_getcpu` is recorded only.
+  - **Bound** = all mask CPUs on one physical core, by (package, core) and by sibling list. Both hyper-threads of one core are allowed.
+  - **Core sharing** between ranks is rejected by logical-CPU, (package, core) and sibling-union overlap.
+  - Records every CPU's topology and every thread's mask.
+  - The check logic is in `evaluate()`, unit-tested 13/13.
+- **Fix C:** the node facts record `Cpus_allowed_list`, `Mems_allowed_list`, cgroup and cpuset on every node; the job stops if any is missing.
+- **Fix D** (`MV2_SHOW_CPU_BINDING` for NPB) declined. `MV2_SHOW_CPU_BINDING` was also removed from step 3, so steps 3–5 have the identical environment and no explicit mapping.
+- **Not submitted.**
+
 ## D-047 (2026-12-09): A1 documentation corrected; A2 = 128-rank start-up and correctness smoke test (prepared, not submitted)
 - **Student accepted A1 (job 35390) as complete** and asked for three documentation fixes, now done:
   - **Bidirectional bandwidth:** marked as not measured and open, not complete (audit row A1-bibw, checklist).
