@@ -118,8 +118,23 @@ index 0000000..028a079
 +}
 +
 +#endif /* IBV_EXT_E2_H */
+diff --git a/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c b/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
+index bffa7cd..816a325 100644
+--- a/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
++++ b/src/mpid/ch3/channels/mrail/src/gen2/ibv_priv.c
+@@ -1004,3 +1004,10 @@ fn_fail:
+     goto fn_exit;
+ }
+ 
++
++/* EXTENSION E2 (L1): read-only accessor used by the start-up calibration to verify, in-band,
++ * that the forced zero-copy path really issues ZSR sends and the forced copy path none. */
++unsigned long mv2_ext_e2_zsr_sends(void)
++{
++    return mv2_zsr_n_send;
++}
 diff --git a/src/mpid/ch3/channels/mrail/src/gen2/ibv_rndv.c b/src/mpid/ch3/channels/mrail/src/gen2/ibv_rndv.c
-index d66904c..aee93f5 100644
+index d66904c..971d717 100644
 --- a/src/mpid/ch3/channels/mrail/src/gen2/ibv_rndv.c
 +++ b/src/mpid/ch3/channels/mrail/src/gen2/ibv_rndv.c
 @@ -19,6 +19,7 @@
@@ -130,7 +145,7 @@ index d66904c..aee93f5 100644
  
  #undef DEBUG_PRINT
  #ifdef DEBUG
-@@ -1076,3 +1077,186 @@ void get_wall_time(double *t)
+@@ -1076,3 +1077,212 @@ void get_wall_time(double *t)
      *t = (double) (tv.tv_sec - sec_base) * 1.0 + 
          (double) tv.tv_usec * 1.0e-6;
  }
@@ -154,6 +169,8 @@ index d66904c..aee93f5 100644
 + * =========================================================================== */
 +#define E2_TAG_CTL   30101
 +#define E2_TAG_DATA  30102
++#define E2_TAG_RDY   30103
++extern unsigned long mv2_ext_e2_zsr_sends(void);   /* ibv_priv.c: ZSR sends issued by this process */
 +#define E2_THR_COPY  (1 << 30)   /* every size <= threshold -> R3 */
 +#define E2_THR_ZC    0           /* no size <= threshold   -> RPUT (ZSR) */
 +
@@ -179,6 +196,8 @@ index d66904c..aee93f5 100644
 +    double tc[E2_NSIZES], tz[E2_NSIZES];
 +    long red[3], vec[3], bc[3];
 +    int i;
++    int proto_bad = 0;       /* protocol self-check failed (forced path was not the intended one) */
++    long copy_zsr = 0, zc_zsr_missing = 0;
 +
 +    if (!mode || strcmp(mode, "calibrate") != 0) return;      /* off: no change at all */
 +
@@ -220,6 +239,14 @@ index d66904c..aee93f5 100644
 +        int ok = (buf != NULL);
 +        if (ok) memset(buf, 0x5a, (size_t) maxsz);
 +        if (rank == 0) t_start = PMPI_Wtime();
++        if (rank != 0) {                                   /* partner reports its allocation to rank 0 */
++            int rdy = ok;
++            PMPI_Send(&rdy, 1, MPI_INT, peer, E2_TAG_RDY, MPI_COMM_WORLD);
++        } else {
++            int rdy = 0;
++            PMPI_Recv(&rdy, 1, MPI_INT, peer, E2_TAG_RDY, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
++            if (!rdy) { ok = 0; reason = "partner allocation failure"; }
++        }
 +        if (rank == 0) {
 +            int si, round, m, it, aborted = 0;
 +            double *samp = (double *) malloc(sizeof(double) * (size_t) iters * 2);
@@ -231,12 +258,14 @@ index d66904c..aee93f5 100644
 +                for (round = 0; ok && !aborted && round < 2; round++) {
 +                    for (m = 0; m < 2; m++) {            /* m=0 copy, m=1 zero-copy */
 +                        int ctl[4], thr = m ? E2_THR_ZC : E2_THR_COPY;
++                        unsigned long zs0, dz;
 +                        double *dst = m ? sz2 : sc;
 +                        if ((PMPI_Wtime() - t_start) * 1000.0 > (double) timeout_ms) {
 +                            aborted = 1; reason = "timeout"; ctl[0] = 0;
 +                            PMPI_Send(ctl, 4, MPI_INT, peer, E2_TAG_CTL, MPI_COMM_WORLD);
 +                            break;
 +                        }
++                        zs0 = mv2_ext_e2_zsr_sends();
 +                        ctl[0] = 1; ctl[1] = m; ctl[2] = si; ctl[3] = iters;
 +                        rdma_inter_node_r3_threshold = thr;
 +                        PMPI_Send(ctl, 4, MPI_INT, peer, E2_TAG_CTL, MPI_COMM_WORLD);
@@ -248,6 +277,13 @@ index d66904c..aee93f5 100644
 +                            t1 = PMPI_Wtime();
 +                            if (it >= warm) dst[ns[m]++] = 0.5 * (t1 - t0) * 1e6;   /* one-way, us */
 +                        }
++                        /* self-check that the forced path really was the intended one: a copy (R3)
++                         * block must issue no ZSR send; a zero-copy block above the eager limit must
++                         * issue exactly one ZSR send per ping */
++                        dz = mv2_ext_e2_zsr_sends() - zs0;
++                        if (m == 0 && dz != 0) { proto_bad = 1; copy_zsr += (long) dz; }
++                        if (m == 1 && e2_sizes[si] > (long) rdma_iba_eager_threshold &&
++                            dz != (unsigned long) (warm + iters)) { proto_bad = 1; zc_zsr_missing++; }
 +                    }
 +                }
 +                if (ok && !aborted) {
@@ -255,7 +291,7 @@ index d66904c..aee93f5 100644
 +                    tz[si] = e2_median(sz2, ns[1]);
 +                }
 +            }
-+            if (!aborted) {                               /* end of the pair protocol (also after a local failure) */
++            if (ok && !aborted) {                         /* normal end of the pair protocol */
 +                int ctl[4] = {0, 0, 0, 0};
 +                PMPI_Send(ctl, 4, MPI_INT, peer, E2_TAG_CTL, MPI_COMM_WORLD);
 +            }
@@ -282,9 +318,14 @@ index d66904c..aee93f5 100644
 +            long t;
 +            cal_ms = (PMPI_Wtime() - t_start) * 1000.0;
 +            if (!ok) { t = orig; st = E2_BAD; }
++            else if (proto_bad) { t = orig; st = E2_BAD; reason = "protocol self-check failed"; }
 +            else t = e2_decide(E2_NSIZES, e2_sizes, tc, tz, margin, 16L * 1024, 4L * 1024 * 1024, orig, &st);
 +            if (!ok && !*reason) reason = "measurement failure";
 +            bc[0] = t; bc[1] = st; bc[2] = (long) (cal_ms * 1000.0);
++            if (proto_bad)
++                fprintf(stderr, "MV2_ODP_EXT_E2: protocol self-check failed: %ld ZSR sends in copy blocks, "
++                        "%ld zero-copy blocks without the expected ZSR sends
++", copy_zsr, zc_zsr_missing);
 +        }
 +    }
 +
