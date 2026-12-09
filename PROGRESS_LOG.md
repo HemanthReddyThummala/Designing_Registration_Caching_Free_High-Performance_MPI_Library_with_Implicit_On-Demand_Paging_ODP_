@@ -488,3 +488,6 @@ Newest entries at the bottom. Never delete old entries.
 - Read: patch 0001 prefetch/ZSR code, MVAPICH2 rendezvous selection (`ibv_rndv.c`, `ch3_rndvtransfer.c`), OFED 4.5 `umem_odp.c`/`umem_odp_exp.c` and the 3.10 `invalidate_page` backport on the login node (read-only), the target paper, Rashti–Afsahi 2009 and Leap (text extracted); computed invalidation and message rates from the job 35303 stats lines.
 - Wrote `reports/ext_design/*` (4 documents). Job 35615 (A2) still queued; the watcher keeps running. Nothing submitted.
 
+## 2026-12-10 — E1/E2 design revisions (assistant)
+- Applied the student's corrections (E1 race, no zero-stall claim, counter-read overhead, OFED 4.3 probe, fallbacks; E2 target not guarantee, L0/L1/L2 separation, attribution, overhead). Inspected `ibv_rndv.c`, `ch3_rndvtransfer.c`, `ch3u_rndv.c`, `ch3_istartrndvmsg.c`, `mpidi_ch3_post.h`, `ibv_param.c` (read-only): sender/receiver consistency analysis; added unit tests and failure cases, the hypotheses table and the minimum-experiment estimate. A2 job 35615 still queued, untouched.
+
