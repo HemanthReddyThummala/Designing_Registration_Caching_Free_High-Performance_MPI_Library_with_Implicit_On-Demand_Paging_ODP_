@@ -1,0 +1,106 @@
+#!/bin/bash
+#==============================================================================
+# 42_ext_e2_j3_apps.pbs - EXTENSION E2 (L1), job J3: applications, 32 ranks (2 x 16).
+#     PREPARED, NOT SUBMITTED. Needs the student's separate approval; J1 and J2 must have
+#     passed and L0_BEST (below) must be set from the J2 results before submission.
+#
+# Programs: Graph500 3.0.0 reference BFS SCALE 22, edgefactor 16 (all BFS trees validated by
+#     the program), then NPB 3.4.2 class B FT, IS, CG (built-in verification).
+#     The binaries are the ones of the reproduction (built with the frozen MPI, RUNPATH
+#     = frozen lib); for the extension variants LD_LIBRARY_PATH selects the extension libmpi
+#     (checked with ldd before any run).
+# Variants (same job, repetitions interleaved, order rotated per repetition):
+#     pin, basic, optimal (paper settings, frozen install)       = the reproduction schemes
+#     opt_l0   Optimal + MV2_INTER_NODE_R3_THRESHOLD=$L0_BEST   (existing knob; extension install)
+#     opt_cal  Optimal + MV2_ODP_EXT_ADAPTIVE=calibrate         (E2 L1; extension install)
+# Common: MV2_USE_SHMEM_COLL=0 for all (D-036), paper protocol split (D-032).
+# Nodes: compute00 + compute01, 16 ranks per node. Estimate 45-75 min; walltime 1 h 45 min.
+# Results: /home/student4/.pbs_route/output/odp_results/e2j3_<JOBID>/
+#==============================================================================
+#PBS -N odp_e2_j3
+#PBS -q workq
+#PBS -l select=1:ncpus=20:mpiprocs=16:host=compute00+1:ncpus=20:mpiprocs=16:host=compute01
+#PBS -l place=scatter:excl
+#PBS -l walltime=01:45:00
+#PBS -j oe
+
+set -u
+ulimit -c 0 2>/dev/null
+L0_BEST=""            # bytes; MUST be set from the J2 sweep before submission (script refuses otherwise)
+G500_REPS=3; NPB_REPS=3; NP=32; PPN=16; SCALE=22
+DEFAULT_REPO=/home/student4/BT2024105/ext_clone
+NPBDIR=/home/student4/BT2024105/mpi_work/npb/bin
+G500=/home/student4/BT2024105/mpi_work/graph500/bin/graph500_reference_bfs
+REPO_ROOT=""
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    if [ -n "$cand" ] && [ -f "$cand/cluster_scripts/lib_pair.sh" ] && [ -d "$cand/mpi/patches_ext" ]; then
+        REPO_ROOT=$(cd "$cand" && pwd -P); break
+    fi
+done
+[ -n "$REPO_ROOT" ] || { echo "ERROR: extension repository not found"; exit 1; }
+cd "$REPO_ROOT" || exit 1
+echo "===== job start $(date) on $(hostname); id=$(id -un); repo=$REPO_ROOT"
+. "$REPO_ROOT/cluster_scripts/lib_pair.sh" || exit 1
+results_init e2j3 || exit 1
+start_job_log
+stop() { echo "STOPPING: $*"; echo "===== STOPPED $(date) ====="; exit 1; }
+[ -n "$L0_BEST" ] || stop "L0_BEST is not set (choose it from the J2 sweep and commit the script first)"
+. "$REPO_ROOT/cluster_scripts/lib_ext_gate.sh" || exit 1
+ext_gate_nodes
+ext_gate_provenance
+[ -x "$G500" ] && [ -d "$NPBDIR" ] || stop "Graph500/NPB binaries missing"
+for p in ft is cg; do [ -x "$NPBDIR/$p.B.x" ] || stop "missing $NPBDIR/$p.B.x"; done
+
+# which libmpi do the binaries load under each install? (must be that install's)
+for inst in frozen ext; do
+    use_install $inst
+    _l=$(ldd "$G500" | awk '/libmpi.so.12/ {print $3}')
+    case $inst in frozen) _x=$MPI_FROZEN/lib/libmpi.so.12 ;; ext) _x=$MPI_EXT/lib/libmpi.so.12 ;; esac
+    echo "ldd graph500 ($inst): $_l"; [ "$(readlink -f "$_l")" = "$(readlink -f "$_x")" ] || stop "graph500 would load $_l under $inst install"
+    _l=$(ldd "$NPBDIR/ft.B.x" | awk '/libmpi.so.12/ {print $3}')
+    [ "$(readlink -f "$_l")" = "$(readlink -f "$_x")" ] || stop "ft.B.x would load $_l under $inst install"
+    mpiexec -info 2>&1 | grep -i "Launchers available" | grep -q -w pbs || stop "no PBS launcher ($inst)"
+done
+
+# variant table: name|install|scheme|extra
+VARIANTS="pin|frozen|pin| basic|frozen|basic| optimal|frozen|optimal| opt_l0|ext|optimal|MV2_INTER_NODE_R3_THRESHOLD=$L0_BEST opt_cal|ext|optimal|MV2_ODP_EXT_ADAPTIVE=calibrate"
+echo "$VARIANTS" | tr ' ' '\n' > "$OUT/variants.txt"
+setvar() {
+    V_NAME=${1%%|*}; _r=${1#*|}; V_INST=${_r%%|*}; _r=${_r#*|}; V_SCHEME=${_r%%|*}; V_EXTRA=${_r#*|}
+    use_install "$V_INST"; senv "$V_SCHEME"
+}
+rot() { echo "$VARIANTS" | tr ' ' '\n' | awk -v k="$1" '{a[NR]=$0} END{for(i=0;i<NR;i++) print a[((i+k)%NR)+1]}'; }
+APPENV="MV2_USE_SHMEM_COLL=0"
+fails=0
+arun() {   # arun <tag> <kind> <program and args>; records the result, STOPS on a failed verification
+    _tag=$1; _kind=$2; shift 2
+    # shellcheck disable=SC2086
+    mrun "$_tag" "$NP" "$PPN" $COMMON $ENV $V_EXTRA $APPENV MV2_DEBUG_CORESIZE=0 -- "$@" || return 1
+    _ver=FAILED
+    if [ "$_kind" = g500 ]; then
+        grep -q "harmonic_mean_TEPS" "$OUT/$_tag.txt" && ! grep -q -E "Validation failed|No results printed" "$OUT/$_tag.txt" && _ver=SUCCESSFUL
+        echo "   bfs_mean_time=$(grep -h 'bfs  mean_time:' "$OUT/$_tag.txt" | awk '{print $NF}') bfs_hmean_TEPS=$(grep -h 'bfs  harmonic_mean_TEPS' "$OUT/$_tag.txt" | awk '{print $NF}') verification=$_ver"
+    else
+        grep -q -E "Verification *= *SUCCESSFUL" "$OUT/$_tag.txt" && _ver=SUCCESSFUL
+        echo "   time=$(grep -h 'Time in seconds' "$OUT/$_tag.txt" | awk '{print $NF}') verification=$_ver"
+    fi
+    case $V_EXTRA in *calibrate*) grep -h "MV2_ODP_EXT_E2: threshold\|FALLBACK" "$OUT/$_tag.txt" | head -1 ;; esac
+    [ "$_ver" = SUCCESSFUL ] || stop "$_tag verification failed"
+}
+# Graph500 first (the NPB part is the first to be dropped if time runs short)
+for rep in $(seq 1 $G500_REPS); do
+    echo "Graph500 repetition $rep: $(rot $(( (rep - 1) * 2 )) | sed 's/|.*//' | tr '\n' ' ')"
+    for v in $(rot $(( (rep - 1) * 2 ))); do
+        setvar "$v"; arun "g500_s${SCALE}_${V_NAME}_r$rep" g500 "$G500" "$SCALE" 16
+    done
+done
+for rep in $(seq 1 $NPB_REPS); do
+    for bm in ft is cg; do
+        echo "NPB $bm repetition $rep: $(rot $(( (rep - 1) * 2 )) | sed 's/|.*//' | tr '\n' ' ')"
+        for v in $(rot $(( (rep - 1) * 2 ))); do
+            setvar "$v"; arun "${bm}_B_${V_NAME}_r$rep" npb "$NPBDIR/$bm.B.x"
+        done
+    done
+done
+echo "===== DONE $(date) ====="
+echo "Results folder: $OUT"
