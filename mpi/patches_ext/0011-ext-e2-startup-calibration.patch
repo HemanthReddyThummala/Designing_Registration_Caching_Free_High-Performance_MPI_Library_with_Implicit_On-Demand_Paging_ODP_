@@ -1,0 +1,319 @@
+diff --git a/src/mpi/init/init.c b/src/mpi/init/init.c
+index aab994b..cf0835b 100644
+--- a/src/mpi/init/init.c
++++ b/src/mpi/init/init.c
+@@ -301,6 +301,10 @@ int MPI_Init( int *argc, char ***argv )
+     }
+ #endif /*defined(CHANNEL_MRAIL_GEN2) || defined(CHANNEL_PSM)*/
+ 
++#if defined(CHANNEL_MRAIL_GEN2)
++    /* EXTENSION E2 (L1): start-up calibration; no-op unless MV2_ODP_EXT_ADAPTIVE=calibrate */
++    { extern void MPIDI_CH3I_ext_e2_startup(void); MPIDI_CH3I_ext_e2_startup(); }
++#endif
+     mv2_take_timestamp("MPI_Init", NULL);
+     /* ... end of body of routine ... */
+     MPID_MPI_INIT_FUNC_EXIT(MPID_STATE_MPI_INIT);
+diff --git a/src/mpi/init/initthread.c b/src/mpi/init/initthread.c
+index ca9328c..7fcf0c2 100644
+--- a/src/mpi/init/initthread.c
++++ b/src/mpi/init/initthread.c
+@@ -693,6 +693,10 @@ int MPI_Init_thread( int *argc, char ***argv, int required, int *provided )
+         }
+     }
+ 
++#if defined(CHANNEL_MRAIL_GEN2)
++    /* EXTENSION E2 (L1): start-up calibration; no-op unless MV2_ODP_EXT_ADAPTIVE=calibrate */
++    { extern void MPIDI_CH3I_ext_e2_startup(void); MPIDI_CH3I_ext_e2_startup(); }
++#endif
+     /* ... end of body of routine ... */
+ 
+     MPID_MPI_INIT_FUNC_EXIT(MPID_STATE_MPI_INIT_THREAD);
+diff --git b/src/mpid/ch3/channels/mrail/src/gen2/ibv_ext_e2.h b/src/mpid/ch3/channels/mrail/src/gen2/ibv_ext_e2.h
+new file mode 100644
+index 0000000..028a079
+--- /dev/null
++++ b/src/mpid/ch3/channels/mrail/src/gen2/ibv_ext_e2.h
+@@ -0,0 +1,84 @@
++/* EXTENSION E2 (L1): start-up calibration of the copy / zero-copy rendezvous
++ * threshold.  Pure decision logic (no MPI, no MVAPICH2 types) so that it can
++ * be unit-tested on the login node: mpi/tests/ext/e2_decision_unit.c includes
++ * this header directly.  The MPI driver is MPIDI_CH3I_ext_e2_startup() in
++ * ibv_rndv.c.  Nothing here runs unless MV2_ODP_EXT_ADAPTIVE=calibrate.
++ *
++ * Threshold semantics: a rendezvous message of n bytes uses the copy path (R3)
++ * iff n <= T (MPIDI_CH3_R3_THRESHOLD, Step 1.5 of MPIDI_CH3I_MRAIL_Prepare_rndv),
++ * otherwise the zero-copy path (RPUT with ZSR).
++ */
++#ifndef IBV_EXT_E2_H
++#define IBV_EXT_E2_H
++
++#define E2_NSIZES 7
++static const long e2_sizes[E2_NSIZES] = {
++    16L * 1024, 32L * 1024, 64L * 1024, 128L * 1024, 256L * 1024, 512L * 1024, 1024L * 1024
++};
++
++/* status of a calibration */
++#define E2_OK          0   /* threshold taken from the measured table             */
++#define E2_COPY_NEVER  1   /* copy not competitive at the smallest size: keep original */
++#define E2_BAD         2   /* invalid data or timeout: keep original (a failure)   */
++
++/* Leading-run rule.  tc[i] / tz[i]: median one-way time (us) of the copy /
++ * zero-copy path at sz[i] (sz ascending).  The copy path "wins" at i if
++ *     tc[i] <= tz[i] * (1 + margin_pct/100).
++ * T = the largest sz[last] such that copy wins at every size 0..last
++ * (so a non-monotone table stops at the first loss), clamped to [lo, hi].
++ * No extrapolation above the largest measured size.  Returns the threshold;
++ * *status is E2_OK, E2_COPY_NEVER (returns fallback) or E2_BAD (returns fallback). */
++static long e2_decide(int n, const long *sz, const double *tc, const double *tz,
++                      double margin_pct, long lo, long hi, long fallback, int *status)
++{
++    int i, last = -1;
++    long t;
++    if (n <= 0 || !sz || !tc || !tz || lo <= 0 || hi < lo || margin_pct < 0.0) {
++        *status = E2_BAD; return fallback;
++    }
++    for (i = 0; i < n; i++) {
++        /* NaN fails every comparison, so it is caught by the negated test */
++        if (!(tc[i] > 0.0) || !(tz[i] > 0.0) || tc[i] > 1e12 || tz[i] > 1e12 ||
++            (i > 0 && sz[i] <= sz[i - 1])) {
++            *status = E2_BAD; return fallback;
++        }
++    }
++    for (i = 0; i < n; i++) {
++        if (tc[i] <= tz[i] * (1.0 + margin_pct / 100.0)) last = i; else break;
++    }
++    if (last < 0) { *status = E2_COPY_NEVER; return fallback; }
++    t = sz[last];
++    if (t < lo) t = lo;
++    if (t > hi) t = hi;
++    *status = E2_OK;
++    return t;
++}
++
++/* Median of m samples (m > 0); sorts the array in place. */
++static double e2_median(double *a, int m)
++{
++    int i, j;
++    if (m <= 0) return -1.0;
++    for (i = 1; i < m; i++) {                 /* insertion sort: m is small */
++        double v = a[i];
++        for (j = i - 1; j >= 0 && a[j] > v; j--) a[j + 1] = a[j];
++        a[j + 1] = v;
++    }
++    return (m & 1) ? a[m / 2] : 0.5 * (a[m / 2 - 1] + a[m / 2]);
++}
++
++/* Agreement.  Every rank contributes v = { T, -T, -bad } to an MPI_MIN
++ * allreduce, giving r = { min T, -max T, -max bad } on every rank (identical
++ * on all ranks).  The threshold may be applied iff all ranks hold the same T
++ * and none reports a failure.  Because r is identical everywhere, every rank
++ * takes the same branch (apply T, or all fall back to the original value). */
++static void e2_agree_vector(long t, int bad, long v[3])
++{
++    v[0] = t; v[1] = -t; v[2] = bad ? -1L : 0L;
++}
++static int e2_agree_check(const long r[3])
++{
++    return (r[0] == -r[1]) && (r[2] == 0L);
++}
++
++#endif /* IBV_EXT_E2_H */
+diff --git a/src/mpid/ch3/channels/mrail/src/gen2/ibv_rndv.c b/src/mpid/ch3/channels/mrail/src/gen2/ibv_rndv.c
+index d66904c..aee93f5 100644
+--- a/src/mpid/ch3/channels/mrail/src/gen2/ibv_rndv.c
++++ b/src/mpid/ch3/channels/mrail/src/gen2/ibv_rndv.c
+@@ -19,6 +19,7 @@
+ #include "dreg.h"
+ #include "mpiutil.h"
+ #include "ibv_send_inline.h"
++#include "ibv_ext_e2.h"   /* EXTENSION E2 (L1) */
+ 
+ #undef DEBUG_PRINT
+ #ifdef DEBUG
+@@ -1076,3 +1077,186 @@ void get_wall_time(double *t)
+     *t = (double) (tv.tv_sec - sec_base) * 1.0 + 
+         (double) tv.tv_usec * 1.0e-6;
+ }
++
++/* ===========================================================================
++ * EXTENSION E2 (L1) - start-up calibration of the copy / zero-copy rendezvous
++ * threshold (mpi/patches_ext/0011).  Called at the end of MPI_Init /
++ * MPI_Init_thread on every rank.  Does nothing unless
++ * MV2_ODP_EXT_ADAPTIVE=calibrate.
++ *
++ * Mechanism: the only quantity changed is rdma_inter_node_r3_threshold, the
++ * existing variable tested in MPIDI_CH3I_MRAIL_Prepare_rndv() Step 1.5 by
++ * BOTH the sender and (re-decision in MPIDI_CH3_Prepare_rndv_cts) the
++ * receiver.  Calibration sets it to a huge value (all rendezvous messages use
++ * R3, the copy path) or to 0 (all use RPUT/ZSR, the zero-copy path) on the two
++ * measuring ranks, in lockstep (control message before every block, threshold
++ * changed by each side only while no rendezvous message is in flight and
++ * before its receive for the block is posted).  Afterwards every rank applies
++ * the same agreed value, or the original one.  The per-message hot path is
++ * not modified.
++ * =========================================================================== */
++#define E2_TAG_CTL   30101
++#define E2_TAG_DATA  30102
++#define E2_THR_COPY  (1 << 30)   /* every size <= threshold -> R3 */
++#define E2_THR_ZC    0           /* no size <= threshold   -> RPUT (ZSR) */
++
++static int e2_env_int(const char *name, int def)
++{
++    const char *s = getenv(name);
++    int v;
++    if (!s || !*s) return def;
++    v = atoi(s);
++    return (v > 0) ? v : def;
++}
++
++void MPIDI_CH3I_ext_e2_startup(void)
++{
++    const char *mode = getenv("MV2_ODP_EXT_ADAPTIVE");
++    int rank, size, p = -1, r;
++    int orig = rdma_inter_node_r3_threshold;
++    const char *reason = "";
++    long T = orig, status = E2_BAD;
++    int iters, warm = 5, timeout_ms;
++    double margin;
++    double t_start = 0.0, cal_ms = 0.0;
++    double tc[E2_NSIZES], tz[E2_NSIZES];
++    long red[3], vec[3], bc[3];
++    int i;
++
++    if (!mode || strcmp(mode, "calibrate") != 0) return;      /* off: no change at all */
++
++    PMPI_Comm_rank(MPI_COMM_WORLD, &rank);
++    PMPI_Comm_size(MPI_COMM_WORLD, &size);
++    iters = e2_env_int("MV2_ODP_EXT_CAL_ITERS", 50);
++    timeout_ms = e2_env_int("MV2_ODP_EXT_CAL_TIMEOUT_MS", 3000);
++    margin = (double) e2_env_int("MV2_ODP_EXT_CAL_MARGIN", 3);
++    for (i = 0; i < E2_NSIZES; i++) tc[i] = tz[i] = -1.0;
++
++    /* 1. rank 0 decides applicability and the measuring partner (lowest rank on another node) */
++    if (rank == 0) {
++        if (size < 2) reason = "single rank";
++        else if (!mv2_zsr_enabled) reason = "scheme is not Implicit-ODP-Optimal (ZSR off)";
++        else if (rdma_rndv_protocol != MV2_RNDV_PROTOCOL_RPUT) reason = "rendezvous protocol is not RPUT";
++        else {
++            for (r = 1; r < size; r++) {
++                MPIDI_VC_t *vc = NULL;
++                MPIDI_PG_Get_vc(MPIDI_Process.my_pg, r, &vc);
++                if (vc && !IS_VC_SMP(vc)) { p = r; break; }
++            }
++            if (p < 0) reason = "no inter-node peer (single node)";
++        }
++    }
++    PMPI_Bcast(&p, 1, MPI_INT, 0, MPI_COMM_WORLD);
++    if (p < 0) {
++        if (rank == 0)
++            fprintf(stderr, "MV2_ODP_EXT_E2: calibrate requested but not applicable (%s); "
++                    "original threshold %d kept\n", reason, orig);
++        return;
++    }
++
++    /* 2. lockstep measurement on ranks 0 and p; all other ranks wait in the broadcast */
++    bc[0] = orig; bc[1] = E2_BAD; bc[2] = 0;
++    if (rank == 0 || rank == p) {
++        int peer = (rank == 0) ? p : 0;
++        long maxsz = e2_sizes[E2_NSIZES - 1];
++        char *buf = (char *) malloc((size_t) maxsz);
++        int ok = (buf != NULL);
++        if (ok) memset(buf, 0x5a, (size_t) maxsz);
++        if (rank == 0) t_start = PMPI_Wtime();
++        if (rank == 0) {
++            int si, round, m, it, aborted = 0;
++            double *samp = (double *) malloc(sizeof(double) * (size_t) iters * 2);
++            double *sc = (double *) malloc(sizeof(double) * (size_t) iters * 2);
++            double *sz2 = (double *) malloc(sizeof(double) * (size_t) iters * 2);
++            ok = ok && samp && sc && sz2;
++            for (si = 0; ok && !aborted && si < E2_NSIZES; si++) {
++                int ns[2] = {0, 0};
++                for (round = 0; ok && !aborted && round < 2; round++) {
++                    for (m = 0; m < 2; m++) {            /* m=0 copy, m=1 zero-copy */
++                        int ctl[4], thr = m ? E2_THR_ZC : E2_THR_COPY;
++                        double *dst = m ? sz2 : sc;
++                        if ((PMPI_Wtime() - t_start) * 1000.0 > (double) timeout_ms) {
++                            aborted = 1; reason = "timeout"; ctl[0] = 0;
++                            PMPI_Send(ctl, 4, MPI_INT, peer, E2_TAG_CTL, MPI_COMM_WORLD);
++                            break;
++                        }
++                        ctl[0] = 1; ctl[1] = m; ctl[2] = si; ctl[3] = iters;
++                        rdma_inter_node_r3_threshold = thr;
++                        PMPI_Send(ctl, 4, MPI_INT, peer, E2_TAG_CTL, MPI_COMM_WORLD);
++                        for (it = 0; it < warm + iters; it++) {
++                            double t0 = PMPI_Wtime(), t1;
++                            PMPI_Send(buf, (int) e2_sizes[si], MPI_BYTE, peer, E2_TAG_DATA, MPI_COMM_WORLD);
++                            PMPI_Recv(buf, (int) e2_sizes[si], MPI_BYTE, peer, E2_TAG_DATA, MPI_COMM_WORLD,
++                                      MPI_STATUS_IGNORE);
++                            t1 = PMPI_Wtime();
++                            if (it >= warm) dst[ns[m]++] = 0.5 * (t1 - t0) * 1e6;   /* one-way, us */
++                        }
++                    }
++                }
++                if (ok && !aborted) {
++                    tc[si] = e2_median(sc, ns[0]);
++                    tz[si] = e2_median(sz2, ns[1]);
++                }
++            }
++            if (!aborted) {                               /* end of the pair protocol (also after a local failure) */
++                int ctl[4] = {0, 0, 0, 0};
++                PMPI_Send(ctl, 4, MPI_INT, peer, E2_TAG_CTL, MPI_COMM_WORLD);
++            }
++            free(samp); free(sc); free(sz2);
++            if (!ok && !*reason) reason = "allocation failure";
++        } else {
++            /* partner: echo until the end control message */
++            for (;;) {
++                int ctl[4], it;
++                PMPI_Recv(ctl, 4, MPI_INT, peer, E2_TAG_CTL, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
++                if (!ctl[0]) break;
++                rdma_inter_node_r3_threshold = ctl[1] ? E2_THR_ZC : E2_THR_COPY;
++                for (it = 0; it < warm + ctl[3]; it++) {
++                    PMPI_Recv(buf, (int) e2_sizes[ctl[2]], MPI_BYTE, peer, E2_TAG_DATA, MPI_COMM_WORLD,
++                              MPI_STATUS_IGNORE);
++                    PMPI_Send(buf, (int) e2_sizes[ctl[2]], MPI_BYTE, peer, E2_TAG_DATA, MPI_COMM_WORLD);
++                }
++            }
++        }
++        rdma_inter_node_r3_threshold = orig;              /* measuring ranks restore at once */
++        free(buf);
++        if (rank == 0) {
++            int st;
++            long t;
++            cal_ms = (PMPI_Wtime() - t_start) * 1000.0;
++            if (!ok) { t = orig; st = E2_BAD; }
++            else t = e2_decide(E2_NSIZES, e2_sizes, tc, tz, margin, 16L * 1024, 4L * 1024 * 1024, orig, &st);
++            if (!ok && !*reason) reason = "measurement failure";
++            bc[0] = t; bc[1] = st; bc[2] = (long) (cal_ms * 1000.0);
++        }
++    }
++
++    /* 3. rank 0 distributes the result; 4. all ranks check that they agree */
++    PMPI_Bcast(bc, 3, MPI_LONG, 0, MPI_COMM_WORLD);
++    T = bc[0]; status = bc[1];
++    {
++        const char *inj = getenv("MV2_ODP_EXT_CAL_INJECT_RANK");   /* test only: one rank deviates */
++        if (inj && atoi(inj) == rank) T += 4096;
++    }
++    e2_agree_vector(T, status == E2_BAD, vec);
++    PMPI_Allreduce(vec, red, 3, MPI_LONG, MPI_MIN, MPI_COMM_WORLD);
++
++    if (!e2_agree_check(red)) {
++        rdma_inter_node_r3_threshold = orig;              /* identical on all ranks */
++        if (rank == 0)
++            fprintf(stderr, "MV2_ODP_EXT_E2: FALLBACK to original threshold %d (%s)\n", orig,
++                    red[2] != 0 ? (*reason ? reason : "calibration failed")
++                                : "ranks disagree on the threshold");
++    } else {
++        rdma_inter_node_r3_threshold = (int) T;           /* == orig when status is E2_COPY_NEVER */
++        if (rank == 0) {
++            fprintf(stderr, "MV2_ODP_EXT_E2: threshold %ld bytes (original %d, status %s, calibration %.1f ms, "
++                    "margin %.0f%%, iters %d, pair 0<->%d)\n", T, orig,
++                    status == E2_OK ? "measured" : "copy-never-competitive: original kept",
++                    (double) bc[2] / 1000.0, margin, iters, p);
++            for (i = 0; i < E2_NSIZES; i++)
++                fprintf(stderr, "MV2_ODP_EXT_E2: size %ld copy_us %.2f zerocopy_us %.2f\n",
++                        e2_sizes[i], tc[i], tz[i]);
++        }
++    }
++}
