@@ -501,3 +501,6 @@ Newest entries at the bottom. Never delete old entries.
 
 ## 2026-12-10 — Freeze completed (assistant)
 - F1 tag `pf4-snapshot-2026-12-08` (08fafad), F2 removal commit `43fb29b` (D-056), F4 tag `reproduction-baseline-v1` on `43fb29b`, F5 branch `extension/performance-improvements`. No job submitted or cancelled. Extension progress is logged on the extension branch.
+
+## 2026-12-10 — E2 L1 implemented offline (assistant)
+- Patch 0011, unit test, correctness program, J1/J2/J3 scripts, analysis script written and committed on `extension/performance-improvements` (D-058). B0 build running in `mpi_work_ext`. Time ledger: ≈ 1.5 h of the 12–14 h used (freeze 0.4 h, patch/tests/scripts 1.1 h). Next: B0 verification, B1 build, then report to the student before J1.
