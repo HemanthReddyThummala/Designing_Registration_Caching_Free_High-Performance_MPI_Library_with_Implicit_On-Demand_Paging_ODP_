@@ -498,3 +498,6 @@ Newest entries at the bottom. Never delete old entries.
 
 ## 2026-12-10 — Freeze F1/F2 (assistant)
 - Safety tag `pf4-snapshot-2026-12-08` pushed; pf4/job-32 files removed in one normal commit (D-056). Time ledger: plan approved; ≈ 0.3 h of the 12–14 h used.
+
+## 2026-12-10 — Freeze completed (assistant)
+- F1 tag `pf4-snapshot-2026-12-08` (08fafad), F2 removal commit `43fb29b` (D-056), F4 tag `reproduction-baseline-v1` on `43fb29b`, F5 branch `extension/performance-improvements`. No job submitted or cancelled. Extension progress is logged on the extension branch.
