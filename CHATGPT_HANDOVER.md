@@ -94,7 +94,7 @@ D-005 standalone strategy · D-006 arena substitute · D-007 parameters (eager 1
 1. Wait for A2 = job 35615 (resubmitted on the student's order after 35505 was deleted); report; then A3, A4 calibration (36) and A4 measurement (37) each need separate approval. One job at a time; never submit without the student's explicit approval.
 2. Final report: fill in A2–A4 results; keep `reports/PROVENANCE_AUDIT.md` and `reports/RESULTS_MANIFEST.sha256` current.
 3. Freeze: remove pf4/job-32 files (normal commit, safety tag first), tag `reproduction-baseline-v1`; no history rewrite.
-4. Then the extension branch from the tag: verify extensions-off = A1 baseline, E1, E2.
+4. Extension designs are written and await the student's approval (`reports/ext_design/`, D-053; nothing implemented). Then the extension branch from the tag: verify extensions-off = A1 baseline, E1, E2.
 - Another project (`BT2024001`) uses the same student4 wrapper; its jobs are not ours, never touch them.
 
 ## 12. PBS jobs and logs

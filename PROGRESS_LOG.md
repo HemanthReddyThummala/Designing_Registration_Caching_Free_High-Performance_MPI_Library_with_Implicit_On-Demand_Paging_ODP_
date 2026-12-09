@@ -484,3 +484,7 @@ Newest entries at the bottom. Never delete old entries.
 - The student ordered: resubmit A2 exactly once from commit `a6de6f9`. Verified before submission: cluster clone at `a6de6f9`, clean working tree; `34_npb128_startup.pbs` md5 `d331f90177eac8f56b5d6f4ec21dc5b5`, `mpi_rank_map.c` md5 `7fb70e1a71178b9b0936ba661b58903f`, `lib_pair.sh` md5 `edb92af62ea2ebd9a9606cba609c9bae`, identical locally, in `a6de6f9` and on the cluster; no later commit touches them.
 - `35615.master.local` submitted once (log `student4_20261210_023231_079751963.out`). Not retried, not modified. A3 and both A4 jobs not submitted.
 
+## 2026-12-10 — E1/E2 offline design (assistant)
+- Read: patch 0001 prefetch/ZSR code, MVAPICH2 rendezvous selection (`ibv_rndv.c`, `ch3_rndvtransfer.c`), OFED 4.5 `umem_odp.c`/`umem_odp_exp.c` and the 3.10 `invalidate_page` backport on the login node (read-only), the target paper, Rashti–Afsahi 2009 and Leap (text extracted); computed invalidation and message rates from the job 35303 stats lines.
+- Wrote `reports/ext_design/*` (4 documents). Job 35615 (A2) still queued; the watcher keeps running. Nothing submitted.
+

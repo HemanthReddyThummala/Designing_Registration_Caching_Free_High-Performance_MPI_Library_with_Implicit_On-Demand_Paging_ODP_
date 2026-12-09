@@ -109,7 +109,7 @@ Legend: ✅ VERIFIED (raw output read by the assistant from the cluster) · 🟢
 3. **A4** — prepared, not submitted: `cluster_scripts/36_g500_s26_calib.pbs` (one Pin-down SCALE 26 run, memory and time, verdict GO/NO_GO) then `37_g500_s26_measure.pbs` (four paper schemes, 1 repetition default; refuses to start without a GO calibration); plan `reports/A4_G500_SCALE26_PLAN.md`. Each needs separate approval.
 4. **Final report** — `reports/FINAL_TECHNICAL_REPORT.md` second draft written; Sec. 1b, 7, 8, 10 get the A2–A4 numbers when they exist.
 5. **Freeze** (after A2–A4): provenance audit refresh, regenerate `reports/RESULTS_MANIFEST.sha256`, remove the pf4/job-32 files by a normal commit (safety tag first, `reports/GIT_CLEANUP_PLAN.md`), tag `reproduction-baseline-v1`. No history rewrite.
-6. **Then extensions** (branch `extension/performance-improvements` from the tag): check that all extensions off reproduce A1, then E1, then E2.
+6. **Then extensions** (designs ready for approval: `reports/ext_design/`, D-053; not implemented) (branch `extension/performance-improvements` from the tag): check that all extensions off reproduce A1, then E1, then E2.
 - **Closed:** A1 (job 35390); A1-bibw (not in the paper); AWP-ODC (blocked, D-049); job 32/pf4 optional and not on the path.
 
 ## Current blockers
