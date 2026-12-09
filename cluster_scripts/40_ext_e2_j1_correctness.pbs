@@ -31,6 +31,9 @@ DEFAULT_REPO=/home/student4/BT2024105/ext_clone
 MPI_FROZEN=/home/student4/BT2024105/mpi_work/install
 MPI=/home/student4/BT2024105/mpi_work_ext/install
 LIBMPI_FROZEN_MD5=576b17f3411046ad5968bd711d72b941
+LIBMPI_EXT_MD5=e302c5a515e8370f468da225a13a80db        # B1 build (E2_L1_BUILD_VERIFICATION.md)
+PATCH0011_MD5=4febc0e05d71e2ae78d50a140cb9cd52
+PATCH0001_MD5=52edf434fa0e34ce236abfbd27ee6bea
 REPO_ROOT=""
 for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
     if [ -n "$cand" ] && [ -f "$cand/cluster_scripts/lib_pair.sh" ] && [ -d "$cand/mpi/patches_ext" ]; then
@@ -57,6 +60,10 @@ _f=$(md5sum "$MPI_FROZEN/lib/libmpi.so.12.1.1" | cut -c1-32)
 [ "$_f" = "$LIBMPI_FROZEN_MD5" ] || stop "frozen libmpi md5 changed ($_f)"
 [ -x "$MPI/bin/mpiexec" ] || stop "extension install missing: $MPI"
 _e=$(md5sum "$MPI/lib/libmpi.so.12.1.1" | cut -c1-32)
+[ "$_e" = "$LIBMPI_EXT_MD5" ] || stop "extension libmpi md5 $_e is not the verified B1 build $LIBMPI_EXT_MD5"
+[ "$(md5sum mpi/patches_ext/0011-ext-e2-startup-calibration.patch | cut -c1-32)" = "$PATCH0011_MD5" ] || stop "patch 0011 md5 differs from the verified one"
+[ "$(md5sum mpi/patches/0001-odp-registration-modes.patch | cut -c1-32)" = "$PATCH0001_MD5" ] || stop "patch 0001 md5 differs"
+[ -z "$(git status --porcelain 2>&1)" ] || stop "ext_clone working tree is not clean"
 {
     echo "frozen libmpi md5 $_f (expected $LIBMPI_FROZEN_MD5)"
     echo "extension libmpi md5 $_e"; ls -l --time-style=full-iso "$MPI/lib/libmpi.so.12.1.1"
