@@ -484,3 +484,10 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
   - Plan: hypotheses/measurements/success-failure tables for E1, E2 and E1+E2; minimum 7 jobs (≈ 6.5–7 h cluster time) for a defensible result.
 - Nothing implemented, no job submitted, no branch or tag, master code untouched.
 
+
+## D-055 — Time budget 12–14 h: two parallel workstreams (2026-12-10) — PLAN PROPOSED, awaiting approval
+- The student set a 12–14 h total budget and then chose parallel workstreams: **A** reproduction in the background (A2 job 35615 stays queued untouched; A3, A4 and A5 stay in the plan, scripts prepared offline, submitted one at a time with separate approval); **B** extension development started now, **E2 startup calibration (L1) only**; E1 and E2-L2 deferred.
+- Plan: `reports/REVISED_EXECUTION_PLAN_12H.md` (v2). Key points: freeze = the code and the verified evidence at tag `reproduction-baseline-v1`; A2–A4 results are **post-freeze additions** (results/documents only, same libmpi md5, separate manifest `RESULTS_MANIFEST_POSTFREEZE.sha256`, labelled in report, audit and status documents); extension branch from the tag; extension build, patches (`mpi/patches_ext/`), tests and binaries (`mpi_work_ext/`) separate; on the cluster all extension work in a separate clone `ext_clone` so that job 35615's run-time dependencies in the master clone are never changed.
+- Build ladder: B0 (patch 0001 only, must equal the frozen sources/symbols), B1 (+E2 patch, default off), E2-off regression against A1 in the same job (J2a). Minimum jobs: J1 smoke+correctness, J2 regression+sweep, J3 applications, all two-node, each needing separate approval.
+- A5 is documentation only (AWP-ODC status). Open questions to the student: approve v2; waive the one-job-at-a-time rule for 2-node extension jobs while A2 is only queued; go-ahead for F1/F2/F4/F5 (safety tag, pf4 removal commit, baseline tag, branch); J3 application set.
+- Nothing implemented, no tag or branch created, no job submitted or cancelled, master code untouched.

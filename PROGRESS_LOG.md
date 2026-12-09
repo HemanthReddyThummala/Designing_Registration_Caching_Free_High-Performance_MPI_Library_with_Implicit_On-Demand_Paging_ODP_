@@ -491,3 +491,7 @@ Newest entries at the bottom. Never delete old entries.
 ## 2026-12-10 — E1/E2 design revisions (assistant)
 - Applied the student's corrections (E1 race, no zero-stall claim, counter-read overhead, OFED 4.3 probe, fallbacks; E2 target not guarantee, L0/L1/L2 separation, attribution, overhead). Inspected `ibv_rndv.c`, `ch3_rndvtransfer.c`, `ch3u_rndv.c`, `ch3_istartrndvmsg.c`, `mpidi_ch3_post.h`, `ibv_param.c` (read-only): sender/receiver consistency analysis; added unit tests and failure cases, the hypotheses table and the minimum-experiment estimate. A2 job 35615 still queued, untouched.
 
+
+## 2026-12-10 — Revised execution plan v2: parallel workstreams (assistant)
+- Wrote `reports/REVISED_EXECUTION_PLAN_12H.md` v2 on the student's instruction (D-055). Time ledger starts at plan approval: remaining 12–14 h, nothing consumed yet. Job 35615 still queued, untouched. No code, tag, branch or job.
+- Planning finding: job 35615 reads `mpi_rank_map.c` and `lib_pair.sh` from the cluster master clone at run time, so that clone must not be pulled or switched while A2 is queued; extension work uses a separate cluster clone.

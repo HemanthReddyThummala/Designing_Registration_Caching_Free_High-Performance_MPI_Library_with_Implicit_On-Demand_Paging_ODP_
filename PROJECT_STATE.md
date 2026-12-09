@@ -120,7 +120,7 @@ Legend: ✅ VERIFIED (raw output read by the assistant from the cluster) · 🟢
 - AWP-ODC (Fig. 12): blocked, original version/source unavailable.
 
 ## Exact next action
-Wait for job 35615 (A2, resubmitted). On completion: verify all criteria, report, then wait for the student's approval before A3. Nothing is submitted without explicit approval; A3, A4 calibration and A4 measurement each need their own.
+**Plan v2 (D-055, `reports/REVISED_EXECUTION_PLAN_12H.md`) awaits the student's approval.** Two parallel workstreams, budget 12–14 h: **A** reproduction in the background (job 35615 queued and untouched; A3, A4 prepared; A5 = documentation) and **B** extension E2 startup calibration (L1) only. After approval and the go-ahead for F1–F5: safety tag, pf4 removal commit, tag `reproduction-baseline-v1`, branch `extension/performance-improvements`, then the extension build B0 in a separate clone/install. A2–A4 results added later are labelled post-freeze. Nothing is submitted or cancelled without explicit approval; J1–J3 (two-node extension jobs) each need their own approval.
 
 ## Where results are
 - **Job 34026:** cluster `/home/student4/.pbs_route/output/odp_results/verbs_34026/` (95 files); laptop copy `results/verbs_34026/` (92 entries, executables excluded; uncommitted); job log `/home/student4/.pbs_route/output/student4_20261201_212155_807324595.out/.err`.
