@@ -423,3 +423,14 @@ Newest entries at the bottom. Never delete old entries.
 - **Git cleanup plan:** `reports/GIT_CLEANUP_PLAN.md`. Finding: `build_mvapich2.sh` applies every patch, so a rebuild from today's `master` would include 0002.
 - **E1 correctness notes:** `reports/E1_CORRECTNESS_NOTES.md`. Read in MVAPICH2's own source: the `munmap`/`sbrk` hooks, `rnr_retry = 7`, and no `madvise`/`mremap` in its allocator.
 - **D-045.** Waiting for the student's approval of A1.
+
+## 2026-12-09 (evening) — A1 approved and run: job 35390 (assistant)
+- **Approval (D-046)** with two requirements: full provenance in `provenance.txt`, and all three repetitions kept and their variation reported (the widened min–max rule is only an extension gate).
+- **Script change, recording only** (commit `4d2f088`): job commit (git and direct `.git` read), patch 0001 commit, build logs with md5, configure line, PBS id and node file, script md5 and copy. Experiment unchanged.
+- **Analysis change:** `fig11_baseline_stats.py` now also prints every repetition, the CV per size, the per-repetition paired ratios and a CV summary. Acceptance rules unchanged.
+- **Submitted once:** cluster pulled to `4d2f088` (clean), `/home/student4/bin/qsub cluster_scripts/33_fig11_baseline.pbs` → `35390.master.local` (log `student4_20261209_163555_546278508.out`, `.err` empty). Queued behind another account user's 7-node job; ran 5 min 31 s; `Exit_status=0`.
+- **Checks:** both nodes exclusive; libmpi md5 matched; 28/28 runs exit 0; 4/4 `MPI_ODP_CHECK errors=0 PASS`; 24/24 runs accepted; `prefetch_failures=0` everywhere.
+- **Results (256 KB, ratio to Pin-down):** latency Explicit 1.00×, Basic 1.09×, Optimal 1.33×; bandwidth Explicit 1.00×, Basic 1.12×, Optimal 1.17×. Paper: Basic 1.27× / 1.52×, Optimal 0.99× / 1.00×.
+- **Variation:** Pin-down/Explicit/Optimal mostly within a few per cent. Basic is bimodal at 512 KB–2 MB (one repetition differs, CV up to 39 %).
+- **Deviations:** git-based provenance fields empty (git 1.8, no `-C`); the commit was recorded directly from `.git`, and patch `3510b11` verified afterwards. The spool copy of the script was not copied.
+- Report: `reports/JOB_35390_FIG11_BASELINE.md`. Raw data: `results/fig11base_35390/` (git-ignored) and on the cluster.

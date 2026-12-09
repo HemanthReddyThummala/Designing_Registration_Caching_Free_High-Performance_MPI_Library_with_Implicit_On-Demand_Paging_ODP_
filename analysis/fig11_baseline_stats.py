@@ -137,6 +137,49 @@ def main():
                 cells.append(cell)
             label = f"{size} B" if size < 1024 else (f"{size // 1024} KB" if size < 1 << 20 else f"{size >> 20} MB")
             lines.append(f"| {label} | " + " | ".join(cells) + " |")
+    # D-046: every repetition individually, and its variation
+    for b, unit in BENCH.items():
+        lines += ["", f"## Individual repetitions, {'latency' if b == 'latency' else 'bandwidth'} ({unit}): "
+                  "r1 / r2 / r3; CV = sample sd / mean", "",
+                  "| size | " + " | ".join(NAMES[s] for s in SCHEMES) + " |",
+                  "|---|" + "---|" * len(SCHEMES)]
+        for size in SIZES:
+            cells = []
+            for s in SCHEMES:
+                v = [data[(s, b, r)][size] if data[(s, b, r)] is not None else None for r in REPS]
+                txt = " / ".join(f"{x:.2f}" if x is not None else "rej" for x in v)
+                if None not in v:
+                    txt += f" (CV {100 * statistics.stdev(v) / statistics.mean(v):.1f} %)"
+                cells.append(txt)
+            label = f"{size} B" if size < 1024 else (f"{size // 1024} KB" if size < 1 << 20 else f"{size >> 20} MB")
+            lines.append(f"| {label} | " + " | ".join(cells) + " |")
+        lines += ["", f"Paired ratio to Pin-down per repetition ({b}; r1 / r2 / r3):", "",
+                  "| size | " + " | ".join(NAMES[s] for s in SCHEMES[1:]) + " |",
+                  "|---|" + "---|" * (len(SCHEMES) - 1)]
+        for size in SIZES:
+            cells = []
+            for s in SCHEMES[1:]:
+                rr = []
+                for r in REPS:
+                    t, p = data[(s, b, r)], data[("pin", b, r)]
+                    rr.append("rej" if t is None or p is None else
+                              f"{(t[size] / p[size]) if b == 'latency' else (p[size] / t[size]):.2f}")
+                cells.append(" / ".join(rr))
+            label = f"{size} B" if size < 1024 else (f"{size // 1024} KB" if size < 1 << 20 else f"{size >> 20} MB")
+            lines.append(f"| {label} | " + " | ".join(cells) + " |")
+        lines += ["", f"CV summary over the 23 sizes ({b}): median / max per scheme", ""]
+        for s in SCHEMES:
+            cvs = []
+            for size in SIZES:
+                v = [data[(s, b, r)][size] for r in REPS if data[(s, b, r)] is not None]
+                if len(v) == len(REPS):
+                    cvs.append((100 * statistics.stdev(v) / statistics.mean(v), size))
+            if cvs:
+                mx = max(cvs)
+                lines.append(f"- {NAMES[s]}: median {statistics.median(c for c, _ in cvs):.1f} %, "
+                             f"max {mx[0]:.1f} % at {mx[1]} B")
+    lines += ["", "Note (D-046): the extension regression gate (A1 min-max widened by 3 %) is a "
+              "validation gate only, not a test of statistical equivalence; n = 3 per point."]
     pv = paper_values(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     if pv:
         lines += ["", "## Paper 256 KB values (Sec. V-B text) as ratios to Pin-down", "",

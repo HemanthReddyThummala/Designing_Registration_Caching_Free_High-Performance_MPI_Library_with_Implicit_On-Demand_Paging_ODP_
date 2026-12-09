@@ -335,6 +335,9 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
   - the configure line, the PBS job id, queue and node file, the script md5;
   - copies of the job script.
 - **Submit once; no automatic resubmission.** On any failure, stop and report.
+- **Outcome:** submitted once as job 35390 → exit 0, 4/4 data checks PASS, 24/24 runs accepted. These are the frozen paper-settings Fig. 11a/b numbers (`reports/JOB_35390_FIG11_BASELINE.md`).
+  - Provenance deviation: the compute nodes' git 1.8 has no `-C`, so the git-derived fields are empty. The commit `4d2f088` was recorded from `.git` directly; patch 0001 = `3510b11` was verified afterwards from the repository.
+  - Basic is bimodal at 512 KB–2 MB (one repetition out of three differs); all three values are reported, not only the mean.
 
 ## D-045 (2026-12-09): A1 prepared (not submitted); Git cleanup and E1 correctness planned
 - **Student's decisions:** agrees with the completion criteria, the three Git decisions (move `pf4` off `master` before the tag, `master` = main branch, diagnostic variants stay) and the E1 → E2 order.
