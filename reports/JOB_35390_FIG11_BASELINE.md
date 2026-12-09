@@ -90,13 +90,13 @@ Coefficient of variation (sample sd / mean, n = 3) over the 23 sizes:
 ## 6. Comparison with the paper (Sec. V-B text, 256 KB)
 | | Paper | A1 (job 35390) | Verdict |
 |---|---|---|---|
-| Small messages (< 16 KB) | all schemes equal | 1.00–1.09× latency, 1.00–1.11× bandwidth (largest at 1–512 B for Optimal) | **reproduced** (small residual for implicit schemes at tiny sizes) |
+| Small messages (< 16 KB) | all schemes equal | 0.99–1.10× latency, 1.00–1.13× bandwidth (largest for Optimal at 2–8 B) | **reproduced** (small residual for implicit schemes at tiny sizes) |
 | Explicit-ODP vs Pin-down | similar | 0.99–1.01× everywhere | **reproduced** |
 | Basic latency 256 KB | 1.27× (≈ +20 % in text) | 1.09× | **qualitatively reproduced** (slower than Pin-down, smaller gap) |
 | Basic bandwidth 256 KB | 1.52× (−34 %) | 1.12× (−11 %); 1.7–2.5× at 512 KB–4 MB | **qualitatively reproduced**; the large drop appears from 512 KB here |
 | Optimal latency 256 KB | 0.99× | **1.33×** | **not reproduced** in paper settings |
 | Optimal bandwidth 256 KB | 1.00× | **1.17×** (1.28–3.22× elsewhere ≥ 16 KB) | **not reproduced** in paper settings |
-| Optimal better than Basic | yes, +30 % bandwidth | only from 512 KB (latency) and 1 MB (bandwidth) up; worse than Basic at 16–256 KB | **partly** |
+| Optimal better than Basic | yes, +30 % bandwidth | worse than Basic at 16–256 KB in both metrics; latency better at 512 KB, 2 MB, 4 MB but **worse at 1 MB** (1.21× vs 1.03×); bandwidth a tie at 512 KB, better from 1 MB | **partly** |
 
 These agree with the earlier paper-settings jobs (35259: Optimal latency 1.34–1.35× at 256 KB, Basic 1.08×) and with the known causes of the Optimal gap: blocking prefetch on the caller's CPU in our driver (F1/F2, ≈ 29–58 µs per post), RNR waits after faults and invalidations (F5). The named variants that close the gap (job 35262, 1.00–1.04× from 256 KB) are not part of this baseline and are not re-measured here. Nothing was tuned to match the paper.
 

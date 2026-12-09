@@ -470,3 +470,9 @@ Newest entries at the bottom. Never delete old entries.
 - **A3 prepared:** `cluster_scripts/35_npb128_classB.pbs` (A2 gates plus 72 class B runs, four paper schemes, 3 rotated repetitions), `reports/A3_NPB128_CLASSB_PLAN.md`. `sh`/`bash --posix`/`dash -n` OK; the gate section differs from script 34 only in the class, paths and the measurement loop. Estimate from job 35302: 35–45 min.
 - **A1-bibw:** the paper's Fig. 11 is uni-directional latency and bandwidth only. **AWP:** blocked (no original source). Both in `reports/A1_BIBW_AND_AWP_DECISIONS.md`.
 - **D-049.**
+
+## 2026-12-09 — Final report draft and provenance audit while A2 is queued (assistant)
+- Wrote `reports/FINAL_TECHNICAL_REPORT.md` second draft, `reports/PROVENANCE_AUDIT.md`, `analysis/provenance_audit.py`, `reports/RESULTS_MANIFEST.sha256` (1031 files, `sha256sum -c` OK), `reports/JOB_35390_FIG11_TABLES.md`.
+- Fixed inconsistencies in the A1 job report, `PAPER_AUDIT_CHECKLIST.md` and the report (Fig. 11 ordering wording, small-message ranges, B2, Fig. 12a, AWP).
+- Updated PROJECT_STATE, CHATGPT_HANDOVER, DECISIONS (D-050). A2 job 35505 still queued; A3 prepared; A4 not prepared. Nothing submitted.
+

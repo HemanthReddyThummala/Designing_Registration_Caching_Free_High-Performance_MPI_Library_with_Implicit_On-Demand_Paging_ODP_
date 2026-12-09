@@ -456,3 +456,10 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
   - **Wording decided by this result:** "Optimal without prefetch (named variant) runs Graph500 at Pin-down level within run-to-run variation". Never "faster than Pin-down".
   - The measured core map (compute00: ranks on CPUs 0–15; unused cores 16–19 all on socket 1) confirms that `pf4 spare` is unusable at 16 ranks per node.
 
+## D-050 — Final report draft, provenance audit and results manifest (2026-12-09)
+- **Decision:** while A2 (job 35505) is queued, write the second draft of `reports/FINAL_TECHNICAL_REPORT.md` (paper-vs-reproduction table for every figure and table, hardware differences, limitations, reproducibility instructions) using only verified results; A2, A3 and A4 are marked PENDING.
+- **Provenance audit:** `reports/PROVENANCE_AUDIT.md`, generated with the read-only `analysis/provenance_audit.py`. Each completed job is graded P0–P3 (P1 complete: only job 35390 has a recorded libmpi md5; earlier jobs are attributed to a patch commit by fingerprints in their own output). Gaps are listed, not hidden: no md5 before 35390; no build log for patch `7184d67`; early scripts committed after submission.
+- **Manifest:** `reports/RESULTS_MANIFEST.sha256` holds SHA-256 of every file under `results/` (raw results are not in Git); to be regenerated at the freeze.
+- **Corrections made:** Fig. 11 wording (Optimal vs Basic is not uniformly ordered: latency better at 512 KB, 2 MB, 4 MB, worse at 1 MB; bandwidth tie at 512 KB, better from 1 MB); small-message ranges; B2 (bidirectional bandwidth) closed as not in the paper; Fig. 12a row split into 64 processes (done) and 128 (PENDING); pf4 text; the audit script's two counting defects (`vmpin_kb_exit=` and duplicated copies).
+- **Not done (by instruction):** no job submitted, no experimental code or raw result changed, no pf4/job-32 removal, no branch or tag, no freeze.
+

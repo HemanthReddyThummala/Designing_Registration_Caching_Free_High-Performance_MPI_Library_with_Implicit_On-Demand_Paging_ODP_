@@ -1,6 +1,6 @@
 # CHATGPT / ASSISTANT HANDOVER — NHPC Implicit-ODP project
 
-_Last updated: 2026-12-09 — **A2 submitted (job 35505, queued); A3 prepared; A1-bibw/AWP closed (D-049).** Before: **A2 (128-rank start-up/correctness smoke) prepared and binding checks revised (D-047, D-048), not submitted**; bidirectional bandwidth not measured (open). **A1 final Fig. 11 baseline done (job 35390, `reports/JOB_35390_FIG11_BASELINE.md`, D-046)**; Git cleanup planned not performed; extensions not started. Earlier header: 2026-12-06 (MPI improvements D-034/D-035, application runs NPB/Graph500/AWP-ODC-OS, NPB class-B job 35302 running). Consolidated context. Main status record: PROJECT_STATE.md; history: PROGRESS_LOG.md; rationale: DECISIONS.md (D-001 … D-045); per-item audit: `reports/PAPER_AUDIT_CHECKLIST.md`. If this file and PROJECT_STATE.md disagree, PROJECT_STATE.md wins._
+_Last updated: 2026-12-09 — **final report second draft, provenance audit (`reports/PROVENANCE_AUDIT.md`) and raw-file manifest done (D-050); A2 job 35505 queued.** Earlier:  **A2 submitted (job 35505, queued); A3 prepared; A1-bibw/AWP closed (D-049).** Before: **A2 (128-rank start-up/correctness smoke) prepared and binding checks revised (D-047, D-048), not submitted**; bidirectional bandwidth not measured (open). **A1 final Fig. 11 baseline done (job 35390, `reports/JOB_35390_FIG11_BASELINE.md`, D-046)**; Git cleanup planned not performed; extensions not started. Earlier header: 2026-12-06 (MPI improvements D-034/D-035, application runs NPB/Graph500/AWP-ODC-OS, NPB class-B job 35302 running). Consolidated context. Main status record: PROJECT_STATE.md; history: PROGRESS_LOG.md; rationale: DECISIONS.md (D-001 … D-050); per-item audit: `reports/PAPER_AUDIT_CHECKLIST.md`. If this file and PROJECT_STATE.md disagree, PROJECT_STATE.md wins._
 
 ## 1. Objective and paper
 - Paper: M. Li, X. Lu, H. Subramoni, D. K. Panda, **"Designing Registration Caching Free High-Performance MPI Library with Implicit On-Demand Paging (ODP) of InfiniBand"**, HiPC 2017, pp. 62–71, DOI 10.1109/HiPC.2017.00017. PDF in repo root.
@@ -17,7 +17,7 @@ _Last updated: 2026-12-09 — **A2 submitted (job 35505, queued); A3 prepared; A
 - Applications (built in user space, cluster): NPB 3.4.2 `mpi_work/npb/bin`, Graph500 3.0.0 `mpi_work/graph500/bin/graph500_reference_bfs`, AWP-ODC-OS (develop 436cc94) `mpi_work/awp/bin/pmcl3d`, all under `/home/student4/BT2024105/`.
 
 ## 3. Git state
-- Branch `master`, everything pushed to origin. Latest: `093528e` (application analysis script) ← `7a04f73` (jobs 21/22 scripts) ← `23b25e0` (AWP 6x6) ← `148ee65` ← `32a2624`. Full history: `git log`, PROGRESS_LOG.md.
+- Branch `master`. Latest pushed before the D-050 documentation commit: `f3cb7dd` (A2 submitted, A3 prepared). Full history: `git log`, PROGRESS_LOG.md.
 - Cluster clone is updated with `git pull -q --ff-only` (git 1.8: no `-C`).
 - Commits use the student's own git identity; **never** add AI/co-author trailers. The student wants to see the exact file list before each commit of reports/figures.
 - Uncommitted on purpose: `cluster_scripts/04_export_results.pbs` (no longer needed), `results/`, `analysis/csv/`, `analysis/figures/` (git-ignored), original `system_audit_output.txt` (cluster only).
@@ -88,12 +88,14 @@ _Last updated: 2026-12-09 — **A2 submitted (job 35505, queued); A3 prepared; A
 D-005 standalone strategy · D-006 arena substitute · D-007 parameters (eager 16 KB, chunk 16 KB, credits 256+128, OSU iterations) · D-008 no applications · D-012/D-017 pbsdsh only, by index · D-015 POSIX scripts · D-016/D-022 results outside the repo, in the wrapper output area · D-018 jobs run as student3 · D-020/D-024 interpretation rules · D-021 directory rule · D-023 sanitised audit · D-027/D-028 patched MVAPICH2 · D-034 no-FIN Optimal + select/excl placement · D-035 vbuf-region prefetch · D-036 application settings (Graph500 shmem collectives off; AWP media placeholders, 2 OpenMP threads, affinity off, square decomposition).
 
 ## 10. Current phase
-**Application measurements (Fig. 12/13)** with the improved paper-faithful library plus named variants. NPB class B running (35302); Graph500/AWP measurements awaiting approval. Then final report and slides.
+**Completing the reproduction as fast as reasonable, then freezing (`reproduction-baseline-v1`) and starting the extensions** (student's priority, 2026-12-09). Done: A1 (final Fig. 11 baseline, job 35390). In progress: A2 (job 35505, queued). Prepared: A3 (script 35). Next: A4. Closed as documentation: A1-bibw (not in the paper), AWP-ODC (blocked). Final report: second draft written, A2–A4 numbers pending.
 
 ## 11. Exact next steps
-1. Done 2026-12-08: 23b (35323) and job 28 (35324), see `reports/JOB_35323_35324_PF0_LEAN.md`. Plan awaiting approval: `reports/EXECUTION_PLAN_2026-12-08.md` — job 30 (Graph500 pf0 confirmation), async-prefetch diagnostic and `pf4` (D-039, `reports/ASYNC_PREFETCH_INVESTIGATION.md`), 7-node 128-rank jobs 24b–27b with start-up/placement gate (D-040), AWP recommendation (original unavailable; optional time-boxed AWP-ODC-SGT). **Revised 2026-12-08 (D-041):** job 30 acceptance/statistics (`analysis/g500_confirm_stats.py`) and `pf4` placement design (one helper per rank; `spare`/`sibling` modes; not implemented; `ASYNC_PREFETCH_INVESTIGATION.md` Sec. 8). Job 30 ran as **35357** (approved): 18/18 validated, parity with Pin-down within variation. Job 35357 accepted. Diagnostic job 31 ran as **35368**: H2 supported. Job 35368 accepted. `pf4` implemented (patch 0002, separate build `mpi_work_pf4`); job 32 micro-benchmark (`reports/PF_MICROBENCH_PLAN.md`, D-042) submitted once as **35379**: stopped at the first data check because of a script pattern defect (the check itself passed). compute01 has no SMT, so `pf4sib` is impossible there. No measurements; `reports/JOB_35379_PF_MICROBENCH_STOPPED.md`, D-043. **2026-12-09:** completion audit (`reports/REPRODUCTION_COMPLETION_AUDIT.md`: remaining essential items A1–A6) and extension review/roadmap (`reports/EXTENSION_RESEARCH_ROADMAP.md`: E1 prefetch elision, E2 adaptive copy/zero-copy; branch only after the freeze tag), D-044. **D-045:** A1 final Fig. 11 baseline prepared (`cluster_scripts/33_fig11_baseline.pbs`, `reports/A1_FIG11_BASELINE_PLAN.md`), **not submitted**; Git cleanup planned (`reports/GIT_CLEANUP_PLAN.md`), not performed; E1 correctness notes (`reports/E1_CORRECTNESS_NOTES.md`). Waiting for the student's approval of A1. Scripts 24–27 (8 nodes) must not be submitted. **Never use compute07.** Plans: `reports/EXECUTION_PLANS_128_256.md`, `reports/OPTIMAL_OVERHEAD_INVESTIGATION.md`, `reports/JOB22_AWP_BRIEF.md`.
+1. Wait for A2 (job 35505); report; **ask for approval** before A3; A4 separately. One job at a time; never submit without the student's explicit approval.
+2. Final report: fill in A2–A4 results; keep `reports/PROVENANCE_AUDIT.md` and `reports/RESULTS_MANIFEST.sha256` current.
+3. Freeze: remove pf4/job-32 files (normal commit, safety tag first), tag `reproduction-baseline-v1`; no history rewrite.
+4. Then the extension branch from the tag: verify extensions-off = A1 baseline, E1, E2.
 - Another project (`BT2024001`) uses the same student4 wrapper; its jobs are not ours, never touch them.
-2. Finish `reports/FINAL_TECHNICAL_REPORT.md` (draft exists; Sec. 7.5/7.6/10 pending), 10th-standard slides.
 
 ## 12. PBS jobs and logs
 | Job | Script | Outcome |
@@ -128,6 +130,9 @@ D-005 standalone strategy · D-006 arena substitute · D-007 parameters (eager 1
 | **35313** | 29 | start-up check compute04–07: **compute07 cannot start PBS tasks** (error 15010); 04 ↔ 06 PASS; `reports/JOB_35313_STARTUP_CHECK.md`; D-038 |
 | 35312 | 23 | Graph500 `optimal_pf0_rnr1_mpl_mma`: both runs hung before MPI start-up on compute00/05/06/07 (06/07 new); no result; `reports/JOB_35312_GRAPH500_PF0.md` |
 | **35303** | 21 | Graph500 SCALE 22/24, 64 ranks; walltime ended it in rep 3; 31/31 completed runs validated; `reports/JOB_35303_GRAPH500.md`; `g500_35303` |
+| **35390** | 33 | **A1 final Fig. 11 baseline**, compute00 + compute01, 4 paper schemes × 3 reps, 4/4 checks, 24/24 runs accepted, libmpi md5 recorded; `reports/JOB_35390_FIG11_BASELINE.md`, `JOB_35390_FIG11_TABLES.md`; `fig11base_35390` |
+| 35379 | 32 | prefetch micro-benchmark: stopped at the first data check (script pattern), no measurements; `reports/JOB_35379_PF_MICROBENCH_STOPPED.md` |
+| 35505 | 34 | **A2** 128-rank start-up/correctness check on compute00–06: submitted once, **queued** |
 | **35302** | 19 | NPB class B 64 ranks, 126/126 verified, analysed: `reports/JOB_35302_NPB_CLASS_B.md`; log `…/output/student4_20261206_162013_150362778.out`; `npbB_35302` |
 
 ## 13. Do NOT repeat

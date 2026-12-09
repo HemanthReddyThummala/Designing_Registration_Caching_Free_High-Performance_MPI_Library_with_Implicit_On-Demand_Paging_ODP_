@@ -1,5 +1,7 @@
 # Final project report — outline
 
+> **Superseded by `reports/FINAL_TECHNICAL_REPORT.md` (second draft, 2026-12-09).** Kept for history; do not use its status statements.
+
 **Working title:** *Reproducing "Designing Registration Caching Free High-Performance MPI Library with Implicit On-Demand Paging (ODP) of InfiniBand" (Li et al., HiPC 2017) on a Connect-IB cluster: a verbs-level study and a two-process protocol prototype*
 
 _Outline prepared 2026-12-01. Every number in the final text must come from the job reports listed in §10. Nothing in this report may claim that the paper's MPI library was reproduced._
