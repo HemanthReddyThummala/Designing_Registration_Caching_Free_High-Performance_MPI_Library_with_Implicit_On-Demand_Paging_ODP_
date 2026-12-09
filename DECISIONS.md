@@ -468,3 +468,6 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
 - A4 scripts: `36_g500_s26_calib.pbs` (one Pin-down SCALE 26 run, per-rank peak RSS, verdict GO/NO_GO at 48 GB per node, suggests walltime) and `37_g500_s26_measure.pbs` (four paper schemes, REPS default 1, refuses to start without a GO calibration with the same libmpi and Graph500 md5). Gates identical to A2/A3 plus Graph500 md5, MemAvailable and disk gates. Plan: `reports/A4_G500_SCALE26_PLAN.md`. Drafts 26/26b/27/27b marked superseded.
 - Calibration results are not final results. Nothing submitted.
 
+## D-052 — A2 resubmitted as job 35615 (2026-12-10)
+- The student decided to resubmit A2 after job 35505 was deleted unrun. Submitted once from the unchanged approved version (commit `a6de6f9`; script, `mpi_rank_map.c`, `lib_pair.sh` byte-identical to that commit locally and on the cluster). No retry on failure; A3 and A4 need separate approval.
+

@@ -480,3 +480,7 @@ Newest entries at the bottom. Never delete old entries.
 - PBS trace: job 35505 was deleted at 02:20:51 by `student3@master.local` before it ever ran. No results. Not resubmitted; reported to the student.
 - A4: `cluster_scripts/36_g500_s26_calib.pbs`, `37_g500_s26_measure.pbs`, `reports/A4_G500_SCALE26_PLAN.md` (D-051). Offline tests: `sh -n`, `bash --posix -n`; the Graph500 check function against real SCALE 24 outputs (pass, wrong-mode stop, wrong-SCALE stop); calibration awk on synthetic data; GNU time 1.7 `%M` checked on the login node (400 MB allocation → 416 MB). Drafts 26/26b/27/27b marked superseded. Nothing submitted.
 
+## 2026-12-10 — A2 resubmitted as job 35615 (student's decision, assistant)
+- The student ordered: resubmit A2 exactly once from commit `a6de6f9`. Verified before submission: cluster clone at `a6de6f9`, clean working tree; `34_npb128_startup.pbs` md5 `d331f90177eac8f56b5d6f4ec21dc5b5`, `mpi_rank_map.c` md5 `7fb70e1a71178b9b0936ba661b58903f`, `lib_pair.sh` md5 `edb92af62ea2ebd9a9606cba609c9bae`, identical locally, in `a6de6f9` and on the cluster; no later commit touches them.
+- `35615.master.local` submitted once (log `student4_20261210_023231_079751963.out`). Not retried, not modified. A3 and both A4 jobs not submitted.
+
