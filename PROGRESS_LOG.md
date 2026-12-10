@@ -524,3 +524,6 @@ Newest entries at the bottom. Never delete old entries.
 
 ## 2026-12-10 15:50 - Cancellations; J2/J3 waiting for nodes
 - 35665 and 35615 cancelled and verified. Requested pairs busy (35933, 30 min walltime); nothing submitted.
+
+## 2026-12-10 15:51 - J2 35935 and J3 35936 submitted
+- All checks passed; queued; watcher running (read-only).

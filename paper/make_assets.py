@@ -164,12 +164,12 @@ if J2:
         for k in ("latency", "bw"):
             a = [t[x] for t in off[k]]
             b = [t[x] for t in cl[k]]
-            ch = 100.0 * (st.mean(b) / st.mean(a) - 1.0)
+            ch = 100.0 * (st.median(b) / st.median(a) - 1.0)
             sig = apart(a, b)
             gain = (ch < 0) if k == "latency" else (ch > 0)
             if sig:
                 (better if gain else worse)[k].append((x, ch))
-            cells += ["%.0f" % st.mean(a), "%.0f" % st.mean(b), "%+.0f\\%%%s" % (ch, "" if sig else r"$^{\circ}$")]
+            cells += ["%.0f" % st.median(a), "%.0f" % st.median(b), "%+.0f\\%%%s" % (ch, "" if sig else r"$^{\circ}$")]
         rows.append(" & ".join(cells) + r" \\")
     write("j2_rows.tex", "\n".join(rows) + r"\bottomrule")
     over = total = 0
@@ -232,13 +232,13 @@ for bm in ("ft", "is"):
     got = {v: app(bm, v) if J3 else [] for v in ("pin", "optimal", "opt_cal")}
     for v in ("pin", "optimal", "opt_cal"):
         x = got[v]
-        cells.append("%.2f (%.2f--%.2f)" % (st.mean(x), min(x), max(x)) if x else "--")
+        cells.append("%.2f (%.2f--%.2f)" % (st.median(x), min(x), max(x)) if x else "--")
     rows.append(" & ".join(cells) + r" \\")
     a, b = got["optimal"], got["opt_cal"]
     if len(a) == 3 and len(b) == 3:
-        ratio = st.mean(b) / st.mean(a)
-        notes.append("%s took %.2f$\\times$ the time of Optimal (%s)" %
-                     (bm.upper(), ratio, "ranges separate" if apart(a, b) else "ranges overlap"))
+        ch = 100.0 * (st.median(b) / st.median(a) - 1.0)
+        notes.append("%s took %+.0f\\%% time against Optimal (%s)" %
+                     (bm.upper(), ch, "ranges separate" if apart(a, b) else "ranges overlap"))
 write("j3_rows.tex", "\n".join(rows) + r"\bottomrule")
 if notes:
     write("j3_text.tex", "In the applications at 32 ranks, with calibration " + " and ".join(notes) + ".")

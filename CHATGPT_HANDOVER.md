@@ -165,3 +165,5 @@ python -I analysis/plot.py
 **15:20 (D-064):** 4 h left. J2 (script 41) and small J3 (script 44) ready, not submitted; each needs approval.
 
 **15:50 (D-065):** max 4 nodes; J1 and A2 cancelled; J2/J3 approved, not yet submitted (nodes busy).
+
+**15:51 (D-066):** J2 = 35935, J3 = 35936, queued.

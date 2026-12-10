@@ -532,3 +532,6 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
 - Student's permanent rule: at most 4 compute nodes allocated to project experiments at once.
 - Both cancelled on the student's authorisation (ownership checked in the wrapper audit log; verified gone). A2/A3/A4 (7 nodes) are therefore dropped and reported as not run.
 - J2 and J3 approved on compute01+03 and compute02+04; not submitted yet because job 35933 (not ours) took compute01, 02, 04 at 15:47.
+
+## D-066 - J2 (script 45) = job 35935, J3 (script 44) = job 35936, submitted once (2026-12-10 15:51)
+- Student's explicit approval. compute01+03 and compute02+04 (4 nodes total). Queued behind job 35933 (not ours). E2 result tables use medians.

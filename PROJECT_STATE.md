@@ -149,3 +149,5 @@ Student reviews the J1b result, decides on 35665 and whether to approve J2 submi
 **2026-12-10 15:20:** 4 h remaining. Ready, not submitted: J2 (script 41), small J3 (script 44). A2 35615 and J1 35665 queued; A3/A4 left out.
 
 **2026-12-10 15:50 (D-065):** 4-node limit. 35665 and 35615 cancelled. J2/J3 approved, waiting for compute01+03 and compute02+04.
+
+**15:51 (D-066):** J2 35935 and J3 35936 queued. Do not resubmit; do not pull `ext_clone` until both finish.
