@@ -501,3 +501,6 @@ Newest entries at the bottom. Never delete old entries.
 
 ## 2026-12-10 — Freeze completed (assistant)
 - F1 tag `pf4-snapshot-2026-12-08` (08fafad), F2 removal commit `43fb29b` (D-056), F4 tag `reproduction-baseline-v1` on `43fb29b`, F5 branch `extension/performance-improvements`. No job submitted or cancelled. Extension progress is logged on the extension branch.
+
+## 2026-12-10 — Documentation pass during the queue wait (assistant)
+- README, final report third draft, submission audit (D-060). Jobs 35665 (J1) and 35615 (A2) still queued at 06:48, untouched; nothing run locally. Time ledger: about 4.4 h of the 12–14 h budget used (queue waiting counted only when I worked), remaining about 7.6–9.6 h.

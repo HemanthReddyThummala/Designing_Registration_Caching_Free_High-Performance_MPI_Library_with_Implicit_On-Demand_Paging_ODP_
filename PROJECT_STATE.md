@@ -112,6 +112,9 @@ Legend: ✅ VERIFIED (raw output read by the assistant from the cluster) · 🟢
 6. **Then extensions** (designs ready for approval: `reports/ext_design/`, D-053; not implemented) (branch `extension/performance-improvements` from the tag): check that all extensions off reproduce A1, then E1, then E2.
 - **Closed:** A1 (job 35390); A1-bibw (not in the paper); AWP-ODC (blocked, D-049); job 32/pf4 optional and not on the path.
 
+## Documentation status (2026-12-10)
+`README.md` added; `reports/FINAL_TECHNICAL_REPORT.md` is the third draft (results unchanged, A2–A4 still PENDING); `reports/SUBMISSION_AUDIT.md` lists findings and the final checklist (D-060).
+
 ## Current blockers
 - **7-node queue wait** for A2/A3/A4 (other users' jobs).
 - **compute07: PBS task spawn fails (error 15010, job 35313)**: excluded from our jobs (D-038); 7 usable nodes, hence 18–19 ranks per node at 128 ranks (D-040).
