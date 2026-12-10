@@ -145,3 +145,5 @@ Student reviews the J1b result, decides on 35665 and whether to approve J2 submi
 - Jobs 35262 `zsrfin_`, 35263 `npbvarA_`, 35264 `g500smoke_`, 35265 `awpsmoke_` (running/queued 2026-12-05).
 - Future jobs: `/home/student4/.pbs_route/output/odp_results/<name>_<JOBID>/`.
 - **Jobs 35262–35302 (MPI variants, NPB, Graph500, AWP):** cluster `/home/student4/.pbs_route/output/odp_results/<name>_<JOBID>/` with names `zsrfin_35262`, `npbvarA_35263`, `g500smoke_35269`, `npbvbufA_35271`, `awpsmoke_35274`, `npbB_35302`, `g500_35303`; local copies under `results/` (uncommitted); reports `reports/JOB_35262_ZSR_COMPLETION.md`, `reports/JOB_35302_NPB_CLASS_B.md`, `reports/JOB_35303_GRAPH500.md`; figures `reports/figures_app/`.
+
+**2026-12-10 15:20:** 4 h remaining. Ready, not submitted: J2 (script 41), small J3 (script 44). A2 35615 and J1 35665 queued; A3/A4 left out.

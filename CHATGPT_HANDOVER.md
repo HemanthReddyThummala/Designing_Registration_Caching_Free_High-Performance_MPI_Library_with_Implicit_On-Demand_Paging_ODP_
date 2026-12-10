@@ -161,3 +161,5 @@ python -I analysis/plot.py
 **J1b (D-062):** job 35911 on compute01+03 passed 13/13; calibration chose 1 MB (top of probe range, no crossover found); no performance claim. 35665 (same tests) and A2 35615 still queued. J2/J3 not submitted.
 
 **J2 (D-063):** prepared, NOT submitted; `reports/ext_design/E2_J2_PLAN.md`. Needs the student's approval; check node availability first.
+
+**15:20 (D-064):** 4 h left. J2 (script 41) and small J3 (script 44) ready, not submitted; each needs approval.

@@ -524,3 +524,6 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
 
 ## D-063 - J2 prepared with a selectable node pair, NOT submitted (2026-12-10)
 - Student's instruction: prepare only. Script 41 updated: default pair compute01+03, `make_j2_pair.sh` for others, gates now enforce B1 library md5, patch md5s, clean tree, exclusive nodes; explicit `MV2_ODP_EXT_ADAPTIVE=off`; walltime 45 min. Plan and the effect of the 1 MB calibration limit: `reports/ext_design/E2_J2_PLAN.md`. The four fixed-threshold variants of the approved plan are kept.
+
+## D-064 - Small J3 prepared, NOT submitted; 4 h left (2026-12-10 15:20)
+- Student: 4 h remaining, finish existing work. `cluster_scripts/44_ext_e2_j3min_ft_is.pbs`: NPB class B FT and IS, 32 ranks, pin/optimal/calibrate, 3 repetitions, compute02+04; independent of J2. Script 42 is not used. A3 and A4 are left out; A2 stays queued.

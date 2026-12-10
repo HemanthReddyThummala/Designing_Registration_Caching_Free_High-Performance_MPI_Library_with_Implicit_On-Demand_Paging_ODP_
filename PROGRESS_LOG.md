@@ -518,3 +518,6 @@ Newest entries at the bottom. Never delete old entries.
 
 ## 2026-12-10 15:10 - J2 prepared (assistant)
 - J2 script, pair generator, analysis summary and plan written (D-063); checked on the cluster login node only (syntax, generator, analysis on a copy of A1 data). No job submitted; 35665 and 35615 queued, untouched. Time ledger: about 6 h of 12-14 h used (estimate).
+
+## 2026-12-10 15:20 - Time ledger and small J3
+- Student reports 4 h remaining (this replaces the 12-14 h estimate). Planned: J2 about 0.5 h, small J3 about 0.5 h, analysis 0.75 h, report and slides 1 h, buffer 1.25 h. J2 and small J3 prepared, not submitted; 35665 and 35615 queued.
