@@ -54,3 +54,5 @@ Job scripts contain site-specific paths (`/home/student4/BT2024105`, the `qsub` 
 - Absolute numbers differ from the paper (≈ 3× slower link, different CPUs and OFED); we compare trends and ratios.
 - The Optimal protocol is our reconstruction from the paper's text.
 - Library checksums before job 35390 were not recorded (`reports/PROVENANCE_AUDIT.md`).
+
+**Final E2 result (2026-12-10):** correct, but not a performance win: better at 16-128 KB, worse at 1 MB, about 6x slower on NPB FT and IS. Paper: `paper/NHPC_ODP_paper_BT2024105.pdf`.

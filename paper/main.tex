@@ -159,17 +159,18 @@ Optimal to 1.00--1.04$\times$ Pin-down latency from 256\,KB. They are diagnostic
 
 \head{Q2: correctness of E2.} On two nodes, 13 of 13 runs passed: data checks with 2 and 8 ranks; E2 off
 printing nothing; a forced timeout and an injected disagreement both falling back on all ranks; and the other
-schemes reporting ``not applicable''. Calibration adds 312--322\,ms to start-up. All five calibrated runs
+schemes reporting ``not applicable''. Calibration adds 0.3--0.8\,s to start-up. Every calibrated run (including those below)
 chose $T=1$\,MB, the largest size probed, because copy won or tied at every size (Fig.~\ref{fig:res}d). $T$ is
 therefore a limit of the probe range, not a measured optimum.
 
 \begin{table}[t]
 \centering\scriptsize\setlength{\tabcolsep}{3.4pt}
-\begin{tabular}{@{}rrrrrrr@{}}
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{@{}rrrrrrrrr@{}}
 \toprule
- & \multicolumn{3}{c}{Latency ($\mu$s)} & \multicolumn{3}{c}{Bandwidth (MB/s)}\\
-\cmidrule(lr){2-4}\cmidrule(l){5-7}
-Size & E2 off & E2 on & change & E2 off & E2 on & change\\
+ & \multicolumn{4}{c}{Latency ($\mu$s)} & \multicolumn{4}{c}{Bandwidth (MB/s)}\\
+\cmidrule(lr){2-5}\cmidrule(l){6-9}
+Size & off & E2 & E2\,\% & 256K\,\% & off & E2 & E2\,\% & 256K\,\%\\
 \midrule
 \input{gen/j2_rows.tex}
 \end{tabular}
@@ -181,17 +182,19 @@ Time (s), 32 ranks & Pin-down & Optimal & Optimal + E2\\
 \midrule
 \input{gen/j3_rows.tex}
 \end{tabular}
-\caption{E2 against paper Optimal (medians of 3; $\circ$: ranges overlap; --: not measured).}
+\caption{E2 against paper Optimal with E2 off (medians of 3). 256K: a hand-set 256\,KB threshold. \%: change from off. $\circ$: ranges overlap.}
 \label{tab:e2}
 \end{table}
 
 \head{Q3: performance of E2.} \input{gen/j2_text.tex}
 \input{gen/j3_text.tex}
-The calibration times one ping-pong with a reused buffer, which measures latency; it says nothing about many
-outstanding messages. In the baseline (Table~\ref{tab:a1}) the copy path wins latency at 1\,MB but loses
-bandwidth, so a latency-only rule can choose badly for streaming traffic. Where the copy path does help, the
-manual threshold could achieve it too: E2 contributes the automatic, rank-consistent choice, not a new
-protocol.
+In the micro-benchmarks a hand-set 256\,KB threshold keeps the gains without the 1\,MB loss; it was not run on the applications.
+FT sends 512\,KB blocks, which E2 moves to the copy path (its zero-copy
+send count is 0); nodes then record about 6--9 times as many HCA page faults as under Optimal. This matches the
+reproduction, where the copy path made FT 33.5$\times$ slower at 64 ranks, but we have not proved the cause.
+The calibration times one ping-pong between two processes with a reused buffer. That captures neither
+streaming traffic nor all-to-all memory behaviour: at 1\,MB it timed copy as faster (282 against 327\,$\mu$s),
+while the benchmark found latency much worse.
 
 \section{Challenges and Solutions}
 \begin{itemize}[leftmargin=*,nosep]
@@ -206,18 +209,19 @@ eligible pair.
 \end{itemize}
 
 \section{Limitations and Conclusion}
-Applications were measured at 64 ranks, not the paper's 128; the 128-rank runs need seven nodes, never obtained
+The reproduction's applications ran at 64 ranks, not the paper's 128; the 128-rank runs need seven nodes, never obtained
 them, and were withdrawn under a four-node limit. 256 ranks exceed the cluster, and the paper's AWP-ODC code is unavailable. Optimal and Explicit-ODP
-are our reading of the paper's text. E2 measures one process pair in an idle network, cannot recover from a
+are our reading of the paper's text. E2 was tested on 2 nodes only. E2 measures one process pair in an idle network, cannot recover from a
 hang inside a measurement block, and assumes identical settings on all ranks; online adaptation is future
 work. Implicit ODP removes the registration cache and pinned application memory on this cluster, but its
-zero-copy design needs platform-specific care to approach pinned performance. E2 chooses a protocol threshold
-safely at start-up; including a bandwidth test in the calibration is the natural next step.
+zero-copy design needs platform-specific care to approach pinned performance. E2 agrees on a threshold safely, but chooses it badly:
+it should not be enabled in its present form. Calibration needs bandwidth and many-peer tests, and a lower
+upper limit, before it can help applications.
 
 \head{Acknowledgment.} An AI assistant (Claude) helped write code, job scripts, analysis scripts and this
 text. Every number comes from jobs run on the cluster.
 
-\head{Code.} \url{https://github.com/HemanthReddyThummala/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_}, branch \texttt{extension/performance-improvements}.
+\head{Code:} {\footnotesize\url{github.com/HemanthReddyThummala/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_} (branch \texttt{extension/performance-improvements}).}
 
 \begin{thebibliography}{9}\footnotesize\setlength{\itemsep}{0pt}
 \bibitem{li17} M. Li, X. Lu, H. Subramoni, and D. K. Panda, ``Designing registration caching free

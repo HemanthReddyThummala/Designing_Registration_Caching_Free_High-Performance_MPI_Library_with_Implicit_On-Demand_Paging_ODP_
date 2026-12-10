@@ -12,8 +12,8 @@
 | E2 build, unit test (4135 checks) | Completed and verified | |
 | E2 J1b (35911), 13/13 runs | Completed and verified | correctness only; threshold = probe limit |
 | E2 protocol self-check passed | Inferred | no failure line; counters not printed |
-| "E2 on resembles Basic up to 1 MB" | Inferred | from A1 and the code; J2 tests it |
-| E2 performance (J2, J3) | Pending | scripts ready, not submitted |
+| "E2 on resembles Basic up to 1 MB" | Not supported | at 1 MB latency was much worse than Basic |
+| E2 performance (35935, 35936) | Completed and verified | mixed in micro-benchmarks, about 6x slower on FT and IS; 2 nodes only |
 | J1 (35665) | Cancelled 15:49 | redundant after J1b |
 | A2 (35615), A3, A4 | Dropped | 35615 cancelled 15:49; exceeds the 4-node limit |
 | 256 ranks; the paper's AWP-ODC | Blocked | cluster size; code unavailable |

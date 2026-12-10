@@ -527,3 +527,6 @@ Newest entries at the bottom. Never delete old entries.
 
 ## 2026-12-10 15:51 - J2 35935 and J3 35936 submitted
 - All checks passed; queued; watcher running (read-only).
+
+## 2026-12-10 17:45 - Results, paper and video script final
+- J2 35935 and J3 35936 complete; two-page PDF rebuilt from raw results.

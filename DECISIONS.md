@@ -535,3 +535,6 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
 
 ## D-066 - J2 (script 45) = job 35935, J3 (script 44) = job 35936, submitted once (2026-12-10 15:51)
 - Student's explicit approval. compute01+03 and compute02+04 (4 nodes total). Queued behind job 35933 (not ours). E2 result tables use medians.
+
+## D-067 - Final E2 result recorded as measured; no further tuning (2026-12-10)
+- Jobs 35935 and 35936 verified. E2 is reported as a negative result for applications; implementation unchanged.

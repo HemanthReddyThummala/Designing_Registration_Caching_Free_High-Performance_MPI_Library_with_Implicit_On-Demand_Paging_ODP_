@@ -66,7 +66,7 @@ SIZES = [1 << k for k in range(23)]
 
 plt.rcParams.update({"font.size": 7, "font.family": "serif", "axes.linewidth": 0.5, "lines.linewidth": 1.0,
                      "lines.markersize": 2.4, "pdf.fonttype": 42})
-fig, ax = plt.subplots(1, 4, figsize=(7.1, 1.6))
+fig, ax = plt.subplots(1, 4, figsize=(7.1, 1.45))
 
 lat = {s: reps(A1, "latency", s) for s, _, _, _ in SCH}
 bw = {s: reps(A1, "bw", s) for s, _, _, _ in SCH}
@@ -144,18 +144,28 @@ write("a1_rows.tex", "\n".join(rows) + r"\bottomrule")
 
 # ---------------------------------------------------------------- J2 (E2 micro-benchmarks)
 J2 = opt("--j2")
-J2SIZES = (16384, 65536, 262144, 524288, 1048576, 4194304)
+J2SIZES = (16384, 65536, 131072, 262144, 524288, 1048576, 2097152, 4194304)
 
 
 def apart(a, b):
     return min(a) > max(b) or max(a) < min(b)
 
 
+def change(a, b):
+    return 100.0 * (st.median(b) / st.median(a) - 1.0)
+
+
+def cell(a, b):
+    return "%+.0f%s" % (change(a, b), "" if apart(a, b) else r"$^{\circ}$")
+
+
+VERDICT = "Its effect on performance is not yet measured."
 if J2:
     off = {k: reps(J2, k, "e_optimal") for k in ("latency", "bw")}
     cl = {k: reps(J2, k, "e_opt_cal", need_measured=True) for k in ("latency", "bw")}
+    fx = {k: reps(J2, k, "e_opt_t256k") for k in ("latency", "bw")}
     fr = {k: reps(J2, k, "f_optimal") for k in ("latency", "bw")}
-    for d in (off, cl, fr):
+    for d in (off, cl, fx, fr):
         for k in d:
             assert len(d[k]) == 3, "J2: missing or rejected repetitions"
     rows, better, worse = [], {"latency": [], "bw": []}, {"latency": [], "bw": []}
@@ -164,12 +174,11 @@ if J2:
         for k in ("latency", "bw"):
             a = [t[x] for t in off[k]]
             b = [t[x] for t in cl[k]]
-            ch = 100.0 * (st.median(b) / st.median(a) - 1.0)
-            sig = apart(a, b)
-            gain = (ch < 0) if k == "latency" else (ch > 0)
-            if sig:
-                (better if gain else worse)[k].append((x, ch))
-            cells += ["%.0f" % st.median(a), "%.0f" % st.median(b), "%+.0f\\%%%s" % (ch, "" if sig else r"$^{\circ}$")]
+            c = [t[x] for t in fx[k]]
+            if apart(a, b):
+                gain = (change(a, b) < 0) if k == "latency" else (change(a, b) > 0)
+                (better if gain else worse)[k].append((x, change(a, b)))
+            cells += ["%.0f" % st.median(a), "%.0f" % st.median(b), cell(a, b), cell(a, c)]
         rows.append(" & ".join(cells) + r" \\")
     write("j2_rows.tex", "\n".join(rows) + r"\bottomrule")
     over = total = 0
@@ -178,35 +187,26 @@ if J2:
             total += 1
             over += not apart([t[x] for t in off[k]], [t[x] for t in fr[k]])
 
-    def phrase(lst, word):
-        if not lst:
-            return ""
-        return "%s at %s (%s)" % (word, ", ".join(size_name(x) for x, _ in lst),
-                                  ", ".join("%+.0f\\%%" % c for _, c in lst))
-    lp = [p for p in (phrase(better["latency"], "lower"), phrase(worse["latency"], "higher")) if p]
-    bp = [p for p in (phrase(better["bw"], "higher"), phrase(worse["bw"], "lower")) if p]
-    text = ("Against Optimal with E2 off, calibration gave latency %s and bandwidth %s; other sizes are within "
-            "run-to-run ranges. With E2 off, the extension build overlapped the frozen build in %d of %d "
-            "size--metric cells." % ("; ".join(lp) or "no separable change",
-                                     "; ".join(bp) or "no separable change", over, total))
-    write("j2_text.tex", text)
-    nb, nw = len(better["latency"]) + len(better["bw"]), len(worse["latency"]) + len(worse["bw"])
-    if nb and nw:
-        verdict = "calibration helps some message sizes and metrics and hurts others"
-    elif nb:
-        verdict = "calibration helped where it changed anything"
-    elif nw:
-        verdict = "calibration hurt where it changed anything"
-    else:
-        verdict = "calibration made no separable difference"
-    write("j2_verdict.tex", "In the micro-benchmarks, %s." % verdict)
+    def med(src, k, x):
+        return change([t[x] for t in off[k]], [t[x] for t in src[k]])
+    low = (16384, 32768, 65536, 131072)
+    g_l = [-med(cl, "latency", x) for x in low]
+    g_b = [med(cl, "bw", x) for x in low]
+    sep = lambda k, x: apart([t[x] for t in off[k]], [t[x] for t in cl[k]])
+    assert all(sep(k, x) for k in ("latency", "bw") for x in low)
+    for k, x in (("latency", 1 << 20), ("bw", 1 << 20), ("latency", 2 << 20), ("latency", 4096)):
+        assert sep(k, x)
+    write("j2_text.tex", "Against Optimal with E2 off (Table~\\ref{tab:e2}), calibration cut latency by "
+          "%.0f--%.0f\\%% and raised bandwidth by %.0f--%.0f\\%% at 16--128\\,KB. At 1\\,MB it raised latency by "
+          "%.0f\\%% and cut bandwidth by %.0f\\%%. Latency also rose %.0f\\%% at 2\\,MB (still zero-copy) and "
+          "%.0f\\%% at 4\\,KB (eager), which we cannot explain. With E2 off, the extension build overlaps the "
+          "frozen build in %d of %d cells."
+          % (min(g_l), max(g_l), min(g_b), max(g_b), med(cl, "latency", 1 << 20), -med(cl, "bw", 1 << 20),
+             med(cl, "latency", 2 << 20), med(cl, "latency", 4096), over, total))
+    VERDICT = ("Performance is mixed in micro-benchmarks (better at 16--128\\,KB, worse at 1\\,MB)")
 else:
-    rows = [" & ".join([size_name(x)] + ["--"] * 6) + r" \\" for x in J2SIZES]
-    write("j2_rows.tex", "\n".join(rows) + r"\bottomrule")
-    write("j2_text.tex", r"\textbf{PENDING:} job J2 has not run; no performance claim is made. From the "
-          "stored baseline, whose copy path is Basic, we expect lower latency up to 1\\,MB but lower bandwidth "
-          "at 1\\,MB; this is a hypothesis, not a result.")
-    write("j2_verdict.tex", "Its effect on performance is not yet measured.")
+    write("j2_rows.tex", " & ".join(["--"] * 9) + r" \\\bottomrule")
+    write("j2_text.tex", r"\textbf{PENDING:} job J2 has not run.")
 
 # ---------------------------------------------------------------- J3 (applications)
 J3 = opt("--j3")
@@ -236,15 +236,18 @@ for bm in ("ft", "is"):
     rows.append(" & ".join(cells) + r" \\")
     a, b = got["optimal"], got["opt_cal"]
     if len(a) == 3 and len(b) == 3:
-        ch = 100.0 * (st.median(b) / st.median(a) - 1.0)
-        notes.append("%s took %+.0f\\%% time against Optimal (%s)" %
-                     (bm.upper(), ch, "ranges separate" if apart(a, b) else "ranges overlap"))
+        notes.append("%s %.1f$\\times$" % (bm.upper(), st.median(b) / st.median(a)))
 write("j3_rows.tex", "\n".join(rows) + r"\bottomrule")
 if notes:
-    write("j3_text.tex", "In the applications at 32 ranks, with calibration " + " and ".join(notes) + ".")
+    write("j3_text.tex", "In the applications at 32 ranks, calibration made " + " and ".join(notes) +
+          " the time of Optimal; all three runs of each agree.")
+    VERDICT += ", and it is clearly harmful in applications: " + " and ".join(notes) + " the run time of Optimal."
 elif J3:
     write("j3_text.tex", "The application job did not produce three accepted repetitions per variant; only the "
           "values shown are reported.")
 else:
     write("j3_text.tex", r"\textbf{PENDING:} application job J3 (NPB FT and IS, 32 ranks) has not run.")
+if J2 and not VERDICT.endswith("."):
+    VERDICT += "."
+write("j2_verdict.tex", VERDICT)
 print("assets written to", OUT)

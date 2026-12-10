@@ -31,3 +31,6 @@ A difference is claimed only if the three-repetition min-max ranges do not overl
 - Expected 15-25 minutes, walltime 45 minutes (the earlier 60-75 minute plan figure was an overestimate).
 - Job stops if: wrong or shared nodes; library, patch or clean-tree check fails; data check fails; any run fails or has an incomplete table; E2 output appears with calibration off.
 - Analysis (on the cluster): `python3 analysis/ext_e2_tables.py j2 <e2j2 folder> --a1 <fig11base_35390 folder> --md <out.md>`.
+
+## Results (2026-12-10): reduced J2 = job 35935, J3 = job 35936
+Both complete, all runs verified, every calibration measured (T = 1 MB). Calibrate vs Optimal (E2 off), medians of 3: latency -18..-38 % and bandwidth +20..+167 % at 16-128 KB; at 1 MB latency +66 %, bandwidth -43 %; NPB FT.B 65.62 s vs 11.14 s and IS.B 19.54 s vs 3.20 s at 32 ranks. A fixed 256 KB threshold had no 1 MB loss (micro-benchmarks only). Conclusion: E2 L1 as implemented should not be enabled.

@@ -414,6 +414,9 @@ With named per-process variants that keep the paper's algorithm, it does hold fr
 
 **Known limits.** Hang inside a measurement block; fatal MPI errors; inconsistent environment settings across ranks; truncated-receive errors untested; the calibration uses one process pair in an idle network. Not done: E1 (prefetch elision), online adaptation (L2).
 
+### 11.1 E2 performance results (jobs 35935 and 35936) - this supersedes the PENDING rows above
+Medians of 3, `calibrate` against Optimal with E2 off: latency 18-38 % lower and bandwidth 20-167 % higher at 16-128 KB; at 1 MB latency 66 % higher and bandwidth 43 % lower. NPB class B at 32 ranks: FT 65.62 s vs 11.14 s (5.9x), IS 19.54 s vs 3.20 s (6.1x). **E2 L1 as implemented should not be enabled.** Details: `ext_design/E2_J2_PLAN.md` and the two-page paper (`paper/`). J1 35665 and A2 35615 were cancelled (four-node limit); A2-A4 are not run.
+
 ## 12. Pending-results register
 | Item | Planned evidence | State |
 |---|---|---|

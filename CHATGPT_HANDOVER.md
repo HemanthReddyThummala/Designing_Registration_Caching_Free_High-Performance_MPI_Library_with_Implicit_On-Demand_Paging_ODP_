@@ -167,3 +167,5 @@ python -I analysis/plot.py
 **15:50 (D-065):** max 4 nodes; J1 and A2 cancelled; J2/J3 approved, not yet submitted (nodes busy).
 
 **15:51 (D-066):** J2 = 35935, J3 = 35936, queued.
+
+**17:45 (D-067):** J2/J3 done; E2 negative for applications; paper and video script final.

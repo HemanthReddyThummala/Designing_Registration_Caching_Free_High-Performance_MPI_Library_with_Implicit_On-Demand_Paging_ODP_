@@ -1,13 +1,13 @@
 # Five-minute video: script and storyboard
 
-Total 4:50, about 650 words at a normal pace. Open all windows before recording. Where you see **[A]** or **[B]**, read only the sentence that matches the real J2/J3 result.
+Total 4:50, about 650 words at a normal pace. Open all windows before recording. All numbers are from jobs 35935 (benchmarks) and 35936 (FT, IS).
 
 **Prepare these tabs, in order**
 1. `paper/NHPC_ODP_paper_BT2024105.pdf`
 2. `mpi/patches/0001-odp-registration-modes.patch` (line 273)
 3. `mpi/patches_ext/0011-ext-e2-startup-calibration.patch` (lines 67, 111, 270, 341)
 4. `results/e2j1b_35911/c2_cal_optimal_n2.txt`, `c6_cal_timeout.txt`, `c7_cal_disagree.txt`
-5. After J2/J3: the new result folders and the rebuilt PDF
+5. `results/e2j3min_35936/ft_B_opt_cal_r1.txt` (shows the chosen threshold and the 65 s run)
 
 ---
 
@@ -31,17 +31,15 @@ Total 4:50, about 650 words at a normal pace. Open all windows before recording.
 **Show:** Methodology section of the PDF.
 **Say:** "Experiments ran on the NHPC cluster: dual ten-core Xeon nodes with Connect-IB InfiniBand, about three times slower than the paper's network, scheduled with PBS. I used OSU latency and bandwidth, NAS Parallel Benchmarks and Graph500, with three repetitions on exclusive nodes, and I call a difference real only when the ranges do not overlap."
 
-### 3:10–4:10 Results (60 s)
-**Show:** Fig. 2 (a), (b), (c), then (d), then Table III.
-**Say:** "The memory result reproduces: pinned application memory drops from gigabytes to zero. Small messages match Pin-down. But Optimal does not: at 256 kilobytes it is 1.33 times slower than Pin-down, where the paper reports parity. I traced this to a prefetch call that blocks on our driver, and to the operating system invalidating pages.
-For my extension, all thirteen correctness runs passed. Calibration chose one megabyte, the largest size it tests, so copying never lost in its ping-pong test."
-**[A, if J2 has run]** "In the benchmarks, with calibration on, latency was ___ at ___, and bandwidth was ___ at ___. Application time for FT was ___ times Optimal, and for IS ___."
-**[B, if J2 has not run]** "I have not measured whether it improves performance, so I do not claim that it does. The older baseline suggests it would help latency but could hurt bandwidth at one megabyte."
+### 3:10-4:10 Results (60 s)
+**Show:** Fig. 2 (a), (b), (c), then Table III (upper part, then the FT and IS rows).
+**Say:** "The memory result reproduces: pinned application memory drops from gigabytes to zero. But Optimal does not match Pin-down: at 256 kilobytes it is 1.33 times slower, where the paper reports parity.
+For my extension, all thirteen correctness runs passed. Performance is the interesting part. From 16 to 128 kilobytes, calibration cut latency by 18 to 38 percent and raised bandwidth by 20 to 167 percent. But at 1 megabyte, latency went up 66 percent and bandwidth fell 43 percent. And in applications it was clearly worse: FT took 5.9 times as long as Optimal, 66 seconds against 11, and IS 6.1 times. A threshold I set by hand at 256 kilobytes did better in the benchmarks, although I did not run it on the applications. So my extension, as it stands, should not be enabled."
 
 ### 4:10–4:35 Challenges (25 s)
 **Show:** Challenges section.
 **Say:** "Three challenges stood out. New buffer pools faulted on first use, which made one benchmark take 88 seconds; prefetching them brought it to half a second. Graph500 deadlocked in a collective, which I disabled for every scheme equally. And the shared cluster had a faulty node and long queues, so I excluded that node and let jobs run on any free pair."
 
-### 4:35–4:50 Conclusion (15 s)
+### 4:35-4:50 Conclusion (15 s)
 **Show:** Limitations and Conclusion.
-**Say:** "In short: implicit ODP removes the registration cache, but zero-copy needs care to match pinned performance. My extension chooses the protocol threshold safely. The main limits are that applications ran at 64 processes, not 128, and that calibration only measures latency. Thank you."
+**Say:** "In short: implicit ODP removes the registration cache. My extension agrees on a threshold safely but chooses it badly, because a ping-pong test does not predict applications. Next it needs bandwidth and many-process tests. Thank you."
