@@ -1,0 +1,124 @@
+#!/bin/bash
+#==============================================================================
+# 45_ext_e2_j2min.pbs - EXTENSION E2 (L1), reduced J2 (6 of the 13 variants of script 41).
+#     PREPARED, NOT SUBMITTED. Needs the student's separate approval.
+# Variants: f_pin, f_optimal (frozen build); e_optimal (extension, E2 off: regression),
+#     e_basic (copy path), e_opt_t256k (fixed 256 KB threshold), e_opt_cal (E2).
+# Question: calibration picks copy up to 1 MB from ping-pong latency. A1 (job 35390)
+#     suggests latency gains but a bandwidth loss at 1 MB. Same OSU settings as A1,
+#     full 1 B-4 MB sweep, 3 repetitions, rotated order.
+# Not covered (script 41 would): thresholds 64/128/512 KB, explicit-ODP and pin
+#     regression with the extension build, frozen basic/explicit.
+# Estimate 8-12 min; walltime 30 min.
+# Results: /home/student4/.pbs_route/output/odp_results/e2j2min_<JOBID>/
+#==============================================================================
+#PBS -N odp_e2_j2min
+#PBS -q workq
+#PBS -l select=1:ncpus=20:mpiprocs=20:host=compute01+1:ncpus=20:mpiprocs=20:host=compute03
+#PBS -l place=scatter:excl
+#PBS -l walltime=00:30:00
+#PBS -j oe
+
+set -u
+DEFAULT_REPO=/home/student4/BT2024105/ext_clone
+REPS=3
+NODES="compute01 compute03"
+LIBMPI_EXT_MD5=e302c5a515e8370f468da225a13a80db
+PATCH1_MD5=52edf434fa0e34ce236abfbd27ee6bea
+PATCH11_MD5=4febc0e05d71e2ae78d50a140cb9cd52
+# nothing inherited may change a variant
+unset MV2_ODP_EXT_ADAPTIVE MV2_ODP_EXT_CAL_ITERS MV2_ODP_EXT_CAL_MARGIN MV2_ODP_EXT_CAL_TIMEOUT_MS MV2_ODP_EXT_CAL_INJECT_RANK MV2_INTER_NODE_R3_THRESHOLD
+REPO_ROOT=""
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    if [ -n "$cand" ] && [ -f "$cand/cluster_scripts/lib_pair.sh" ] && [ -d "$cand/mpi/patches_ext" ]; then
+        REPO_ROOT=$(cd "$cand" && pwd -P); break
+    fi
+done
+[ -n "$REPO_ROOT" ] || { echo "ERROR: extension repository not found"; exit 1; }
+cd "$REPO_ROOT" || exit 1
+echo "===== job start $(date) on $(hostname); id=$(id -un); repo=$REPO_ROOT"
+. "$REPO_ROOT/cluster_scripts/lib_pair.sh" || exit 1
+results_init e2j2min || exit 1
+start_job_log
+stop() { echo "STOPPING: $*"; echo "===== STOPPED $(date) ====="; exit 1; }
+. "$REPO_ROOT/cluster_scripts/lib_ext_gate.sh" || exit 1
+echo "nodes: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ')"
+_got=$(sed 's/\..*//' "$PBS_NODEFILE" | sort -u | tr '\n' ' ' | sed 's/ $//')
+_want=$(echo "$NODES" | tr ' ' '\n' | sort -u | tr '\n' ' ' | sed 's/ $//')
+[ "$_got" = "$_want" ] || stop "allocated '$_got', expected '$_want'"
+[ "$(echo "$_got" | wc -w)" = 2 ] || stop "need two distinct nodes"
+for n in $_got; do case $n in compute0[0-6]) ;; *) stop "node $n is not eligible" ;; esac; done
+node_sharing_check | tee "$OUT/node_check.txt"
+grep -q "NODE SHARING WARNING" "$OUT/node_check.txt" && stop "nodes are shared; timings would not be valid"
+ext_gate_provenance
+[ "$(md5sum "$MPI_EXT/lib/libmpi.so.12.1.1" | cut -c1-32)" = "$LIBMPI_EXT_MD5" ] || stop "extension libmpi is not the verified B1 build"
+[ "$(md5sum mpi/patches/0001-odp-registration-modes.patch | cut -c1-32)" = "$PATCH1_MD5" ] || stop "patch 0001 changed"
+[ "$(md5sum mpi/patches_ext/0011-ext-e2-startup-calibration.patch | cut -c1-32)" = "$PATCH11_MD5" ] || stop "patch 0011 changed"
+_dirty=$(git status --porcelain 2>&1) || stop "git status failed"
+[ -z "$_dirty" ] || stop "ext_clone is not clean"
+
+mkdir -p "$OUT/bin/frozen" "$OUT/bin/ext"
+use_install frozen; mpiexec -info 2>&1 | grep -i "Launchers available" | grep -q -w pbs || stop "no PBS launcher (frozen)"
+mpicc -O2 -std=gnu99 -o "$OUT/bin/frozen/mpi_odp_check" mpi/tests/mpi_odp_check.c || stop "compile (frozen) failed"
+use_install ext; mpiexec -info 2>&1 | grep -i "Launchers available" | grep -q -w pbs || stop "no PBS launcher (ext)"
+mpicc -O2 -std=gnu99 -o "$OUT/bin/ext/mpi_odp_check" mpi/tests/mpi_odp_check.c || stop "compile (ext) failed"
+OSU_F="$MPI_FROZEN/libexec/osu-micro-benchmarks/mpi/pt2pt"; OSU_E="$MPI_EXT/libexec/osu-micro-benchmarks/mpi/pt2pt"
+for d in "$OSU_F" "$OSU_E"; do [ -x "$d/osu_latency" ] && [ -x "$d/osu_bw" ] || stop "OSU benchmarks missing in $d"; md5sum "$d/osu_latency" "$d/osu_bw" >> "$OUT/provenance.txt"; done
+
+# variant table: name|install|scheme|extra env
+VARIANTS="f_pin|frozen|pin| f_optimal|frozen|optimal| e_optimal|ext|optimal| e_basic|ext|basic|
+e_opt_t256k|ext|optimal|MV2_INTER_NODE_R3_THRESHOLD=262144
+e_opt_cal|ext|optimal|MV2_ODP_EXT_ADAPTIVE=calibrate"
+VARIANTS=$(echo "$VARIANTS" | tr -s ' \n' '  ' | sed 's/ $//')
+echo "$VARIANTS" | tr ' ' '\n' > "$OUT/variants.txt"
+NV=$(echo "$VARIANTS" | wc -w)
+[ "$NV" = 6 ] || stop "expected 6 variants, got $NV"
+
+setvar() {   # setvar <name|install|scheme|extra>
+    V_NAME=${1%%|*}; _r=${1#*|}; V_INST=${_r%%|*}; _r=${_r#*|}; V_SCHEME=${_r%%|*}; V_EXTRA=${_r#*|}
+    use_install "$V_INST"; senv "$V_SCHEME"
+    if [ "$V_INST" = frozen ]; then V_OSU=$OSU_F; V_BIN="$OUT/bin/frozen"; else V_OSU=$OSU_E; V_BIN="$OUT/bin/ext"; fi
+    case "$V_INST $V_EXTRA" in
+        *calibrate*) V_CAL=1 ;;
+        ext*)        V_CAL=0; V_EXTRA="MV2_ODP_EXT_ADAPTIVE=off $V_EXTRA" ;;
+        *)           V_CAL=0 ;;
+    esac
+}
+measured() {   # measured <tag> : table complete, and E2 output only where it belongs
+    [ "$(grep -c -E '^[0-9]+ +[0-9.]+ *$' "$OUT/$1.txt")" = 23 ] || stop "$1 incomplete (23 sizes expected)"
+    if [ "$V_CAL" = 1 ]; then
+        grep -q "MV2_ODP_EXT_E2: threshold [0-9]* bytes (original [0-9]*, status measured" "$OUT/$1.txt" ||
+            echo "$1: calibration did not produce a measured threshold (excluded by the analysis)" | tee -a "$OUT/calibration_rejected.txt"
+    else
+        grep -q "MV2_ODP_EXT_E2" "$OUT/$1.txt" && stop "$1: E2 output in a run with calibration off"
+    fi
+}
+for v in $VARIANTS; do
+    setvar "$v"
+    # shellcheck disable=SC2086
+    mrun "check_$V_NAME" 2 1 $COMMON $ENV $V_EXTRA -- "$V_BIN/mpi_odp_check"
+    grep -q "^MPI_ODP_CHECK errors=0 PASS" "$OUT/check_$V_NAME.txt" || stop "check_$V_NAME failed"
+    if [ "$V_CAL" = 1 ]; then grep -q "MV2_ODP_EXT_E2: threshold [0-9]* bytes (original [0-9]*, status measured" "$OUT/check_$V_NAME.txt" || stop "calibration did not set a threshold ($V_NAME)"
+    else grep -q "MV2_ODP_EXT_E2" "$OUT/check_$V_NAME.txt" && stop "E2 output with calibration off ($V_NAME)"; fi
+done
+
+rot() {   # rot <k> : the variant list rotated by k positions
+    echo "$VARIANTS" | tr ' ' '\n' | awk -v k="$1" '{a[NR]=$0} END{for(i=0;i<NR;i++) print a[((i+k)%NR)+1]}'
+}
+for rep in $(seq 1 $REPS); do
+    k=$(( (rep - 1) * 2 ))
+    echo "repetition $rep rotation $k: $(rot $k | sed 's/|.*//' | tr '\n' ' ')" | tee -a "$OUT/variants.txt"
+    for v in $(rot $k); do
+        setvar "$v"
+        # shellcheck disable=SC2086
+        mrun "latency_${V_NAME}_r$rep" 2 1 $COMMON $ENV $V_EXTRA -- "$V_OSU/osu_latency" -m 1:4194304 -i 1000 -x 200
+        measured "latency_${V_NAME}_r$rep"
+        # shellcheck disable=SC2086
+        mrun "bw_${V_NAME}_r$rep" 2 1 $COMMON $ENV $V_EXTRA -- "$V_OSU/osu_bw" -m 1:4194304 -i 100 -x 10
+        measured "bw_${V_NAME}_r$rep"
+    done
+done
+echo "===== calibration thresholds ====="
+grep -h "MV2_ODP_EXT_E2: threshold\|MV2_ODP_EXT_E2: FALLBACK" "$OUT"/latency_e_opt_cal_r*.txt "$OUT"/bw_e_opt_cal_r*.txt | tee "$OUT/calibration_summary.txt"
+echo "===== DONE $(date) ====="
+echo "Results folder: $OUT"

@@ -114,7 +114,8 @@ def summary(data, a1, reps):
 
 def j2(folder, a1, out):
     reps = sorted({int(m.group(1)) for f in os.listdir(folder) for m in [re.match(r"latency_.*_r(\d+)\.txt$", f)] if m}) or [1, 2, 3]
-    data, bad = collect(folder, J2_VARIANTS, reps)
+    present = [v for v in J2_VARIANTS if any(os.path.exists(os.path.join(folder, f"latency_{v}_r{r}.txt")) for r in reps)]
+    data, bad = collect(folder, present, reps)
     L = [f"# E2 J2 tables from {os.path.basename(folder.rstrip('/'))}", "",
          f"Repetitions: {reps}. Rejected/missing runs: {len(bad)}" + ("" if not bad else " - " + "; ".join(bad)), ""]
     L += summary(data, a1, reps)
