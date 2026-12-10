@@ -125,13 +125,13 @@ Legend: ✅ VERIFIED (raw output read by the assistant from the cluster) · 🟢
 ## Extension status (branch `extension/performance-improvements`, D-055–D-059)
 - **Frozen:** tag `reproduction-baseline-v1` = `43fb29b`; safety tag `pf4-snapshot-2026-12-08` = `08fafad`. Master clone, A2 job 35615 (queued) and `mpi_work/install` (libmpi md5 `576b17f3…`) untouched.
 - **E2 L1 (startup calibration)** implemented in `mpi/patches_ext/0011-ext-e2-startup-calibration.patch` (md5 `4febc0e0…`, commit `edd28fc`); unit test 4135 checks pass on the cluster. **B0** (patch 0001 only) and **B1** (+0011) built on the cluster in `mpi_work_ext/`; B0 matches the frozen sources/symbols, B1 adds exactly two exported symbols and changes 8 existing functions (2 init hooks, 6 `__LINE__` immediates). Details: `reports/ext_design/E2_L1_BUILD_VERIFICATION.md`.
-- **J1 done** as J1b, job 35911 (compute01+03): 13/13 runs pass; chosen threshold 1 MB = top of the probe range (`reports/ext_design/E2_J1B_RESULTS.md`). **Not yet done:** J2 (E2-off regression vs A1 + threshold sweep), J3 (apps, 32 ranks; needs `L0_BEST`) are prepared, NOT submitted, and still pinned to compute00+01; each needs approval. No performance claim exists. J1 35665 remains queued.
+- **J1 done** as J1b, job 35911 (compute01+03): 13/13 runs pass; chosen threshold 1 MB = top of the probe range (`reports/ext_design/E2_J1B_RESULTS.md`). **Not yet done:** J2 (E2-off regression vs A1 + threshold sweep), J3 (apps, 32 ranks; needs `L0_BEST`) are prepared and NOT submitted (J2: selectable node pair, `reports/ext_design/E2_J2_PLAN.md`, D-063; J3: pinned to compute00+01); each needs approval. No performance claim exists. J1 35665 remains queued.
 - **Residual risks (documented):** hang inside a measurement block; fatal MPI errors; inconsistent environment across ranks. Truncated-receive behaviour untested.
 - **Rule:** all project code executes on the cluster only.
-- **Time ledger:** about 5.5 h of the 12-14 h budget used (estimate; queue waiting counted only when worked).
+- **Time ledger:** about 6 h of the 12-14 h budget used (estimate; queue waiting counted only when worked).
 
 ## Exact next action
-Student reviews the J1b result, decides on 35665 and on J2 (needs approval). Workstream A: job 35615 (A2) still queued; A3/A4 only after A2 passes and with separate approvals.
+Student reviews the J1b result, decides on 35665 and whether to approve J2 submission. Workstream A: job 35615 (A2) still queued; A3/A4 only after A2 passes and with separate approvals.
 
 ## Where results are
 - **Job 34026:** cluster `/home/student4/.pbs_route/output/odp_results/verbs_34026/` (95 files); laptop copy `results/verbs_34026/` (92 entries, executables excluded; uncommitted); job log `/home/student4/.pbs_route/output/student4_20261201_212155_807324595.out/.err`.

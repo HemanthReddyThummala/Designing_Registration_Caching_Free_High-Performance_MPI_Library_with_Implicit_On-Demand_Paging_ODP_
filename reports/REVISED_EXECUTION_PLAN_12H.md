@@ -91,3 +91,9 @@ Critical path: F1–F5 → B0 → implementation → J1 → J2 → J3 → report
 5. Separate approval later for J1, J2, J3, A3, A4-calibration and A4-measurement.
 
 Nothing is cancelled or submitted automatically. After your go-ahead the first actions are F1→F5, then B0 in the background.
+
+## 7. Status update (2026-12-10)
+- J1: done as J1b, job 35911, 13/13 runs pass (`ext_design/E2_J1B_RESULTS.md`). The original J1 (35665) is still queued.
+- J2: prepared, **not submitted** (`ext_design/E2_J2_PLAN.md`). Estimate revised to 15-25 min (walltime 45 min); node pair selectable.
+- J3: not submitted; waits for J2 (`L0_BEST`).
+- Time used: about 6 h of 12-14 h (estimate).

@@ -41,6 +41,12 @@ def read_table(path):
             t[int(m.group(1))] = float(m.group(2))
     if any(s not in t for s in SIZES):
         return None, "incomplete table"
+    e2 = [ln for ln in lines if "MV2_ODP_EXT_E2" in ln]
+    if "_e_opt_cal_" in os.path.basename(path):
+        if not any("status measured" in ln for ln in e2):
+            return None, "no measured calibration threshold"
+    elif e2:
+        return None, "E2 output with calibration off"
     if sum(1 for ln in lines if ln.startswith("MV2_ODP_STATS")) != 2:
         return None, "stats lines != 2"
     return t, "ok"
@@ -66,11 +72,52 @@ def stat(data, b, v, size, reps):
     return st.mean(xs), min(xs), max(xs)
 
 
+def compare(x, y):
+    """x, y: lists of repetition values. Ratio of means x/y and whether the min-max ranges overlap."""
+    if not x or not y:
+        return "n/a"
+    ov = "overlap" if not (min(x) > max(y) or max(x) < min(y)) else "NO overlap"
+    return f"{st.mean(x) / st.mean(y):.3f} ({ov})"
+
+
+def summary(data, a1, reps):
+    """The reported sizes of J2: 64 KB-512 KB, plus 1 MB (the chosen threshold) as context."""
+    L = ["## Summary: reported sizes (1 MB is context). Latency in us (lower is better), bandwidth in MB/s (higher is better)", "",
+         "mean [min-max], cv = sample standard deviation / mean over the repetitions. Ratios are first/second.", ""]
+    for b in ("latency", "bw"):
+        L += [f"### {b}", "", "| size | variant | mean [min-max] | cv % |", "|---|---|---|---|"]
+        comp = []
+        for s in (65536, 131072, 262144, 524288, 1048576):
+            vals = {}
+            for v in J2_VARIANTS:
+                xs = [data[(b, v, r)][s] for r in reps if (b, v, r) in data]
+                if len(xs) != len(reps):
+                    L.append(f"| {fmt_size(s)} | {v} | n/a | n/a |")
+                    continue
+                vals[v] = xs
+                cv = f"{100 * st.stdev(xs) / st.mean(xs):.1f}" if len(xs) > 1 else "n/a"
+                L.append(f"| {fmt_size(s)} | {v} | {st.mean(xs):.2f} [{min(xs):.2f}-{max(xs):.2f}] | {cv} |")
+            stored = []
+            if a1:
+                for r in (1, 2, 3):
+                    t, _ = read_table(os.path.join(a1, f"{b}_optimal_r{r}.txt"))
+                    if t:
+                        stored.append(t[s])
+            g = vals.get
+            comp.append(f"| {fmt_size(s)} | {compare(g('e_optimal'), g('f_optimal'))} | "
+                        f"{compare(g('e_optimal'), stored if len(stored) == 3 else None)} | "
+                        f"{compare(g('e_opt_cal'), g('e_optimal'))} | {compare(g('e_opt_cal'), g('e_basic'))} |")
+        L += ["", "| size | off / frozen (Optimal) | off / A1 job 35390 (Optimal) | calibrate / off | calibrate / Basic |",
+              "|---|---|---|---|---|"] + comp + [""]
+    return L
+
+
 def j2(folder, a1, out):
     reps = sorted({int(m.group(1)) for f in os.listdir(folder) for m in [re.match(r"latency_.*_r(\d+)\.txt$", f)] if m}) or [1, 2, 3]
     data, bad = collect(folder, J2_VARIANTS, reps)
     L = [f"# E2 J2 tables from {os.path.basename(folder.rstrip('/'))}", "",
-         f"Repetitions: {reps}. Rejected/missing runs: {len(bad)}" + ("" if not bad else " — " + "; ".join(bad[:10])), ""]
+         f"Repetitions: {reps}. Rejected/missing runs: {len(bad)}" + ("" if not bad else " - " + "; ".join(bad)), ""]
+    L += summary(data, a1, reps)
     for b, unit in (("latency", "us"), ("bw", "MB/s")):
         L += [f"## {b} ({unit}): mean [min-max] over repetitions", "",
               "| size | " + " | ".join(J2_VARIANTS) + " |", "|---|" + "---|" * len(J2_VARIANTS)]

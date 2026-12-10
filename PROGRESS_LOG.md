@@ -515,3 +515,6 @@ Newest entries at the bottom. Never delete old entries.
 
 ## 2026-12-10 14:55 - J1b (job 35911) run and verified (assistant)
 - Submitted once with approval; ran on compute01+compute03; 13/13 runs pass. The qsub wrapper's internal ssh consumed the rest of the submission script, so the job ID was confirmed by a read-only lookup; no resubmission. 35665 and 35615 still queued, untouched. Time ledger: about 5.5 h of the 12-14 h budget used (estimate), 6.5-8.5 h left.
+
+## 2026-12-10 15:10 - J2 prepared (assistant)
+- J2 script, pair generator, analysis summary and plan written (D-063); checked on the cluster login node only (syntax, generator, analysis on a copy of A1 data). No job submitted; 35665 and 35615 queued, untouched. Time ledger: about 6 h of 12-14 h used (estimate).

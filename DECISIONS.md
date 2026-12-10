@@ -521,3 +521,6 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
 - Student's explicit approval: submit J1b once, keep J1 35665 and A2 35615. This supersedes the "delete 35665 first" condition in D-061. Submitted once: job 35911, compute01+compute03.
 - Result: 13/13 runs pass (`reports/ext_design/E2_J1B_RESULTS.md`). The chosen threshold (1 MB) is the top of the probe range, so no crossover was found; performance is undecided until J2.
 - 35665 is still queued and would repeat the same tests on compute00+01; the student decides whether to keep it. J2 and J3 are not submitted.
+
+## D-063 - J2 prepared with a selectable node pair, NOT submitted (2026-12-10)
+- Student's instruction: prepare only. Script 41 updated: default pair compute01+03, `make_j2_pair.sh` for others, gates now enforce B1 library md5, patch md5s, clean tree, exclusive nodes; explicit `MV2_ODP_EXT_ADAPTIVE=off`; walltime 45 min. Plan and the effect of the 1 MB calibration limit: `reports/ext_design/E2_J2_PLAN.md`. The four fixed-threshold variants of the approved plan are kept.
