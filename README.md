@@ -12,7 +12,7 @@ Reproduction of *M. Li, X. Lu, H. Subramoni, D. K. Panda, "Designing Registratio
 | NPB class A/B and Graph500 at **64** ranks (Figs. 12–13) | done, all runs verified |
 | **128-rank** runs (A2 job 35615, A3 NPB class B, A4 Graph500 SCALE 26) | **PENDING** (A2 queued; A3, A4 not submitted) |
 | 256 ranks, original AWP-ODC | **blocked** (160 cores; paper's version unavailable) |
-| Extension E2 (startup calibration of the copy/zero-copy threshold) | implemented and built on branch `extension/performance-improvements`; cluster tests **PENDING**; no performance claim |
+| Extension E2 (startup calibration of the copy/zero-copy threshold) | implemented on branch `extension/performance-improvements`; 2-node correctness test passed (job 35911); performance tests **PENDING**; no performance claim |
 
 ## Git layout
 | Ref | Meaning |

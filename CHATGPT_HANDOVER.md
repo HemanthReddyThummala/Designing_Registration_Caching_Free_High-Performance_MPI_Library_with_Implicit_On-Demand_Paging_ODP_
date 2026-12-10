@@ -157,3 +157,5 @@ qsub cluster_scripts/02_verbs_experiments.pbs     # ~2.5 min, 2 nodes x 20 cores
 python -I analysis/collect.py results/verbs_<JOBID>
 python -I analysis/plot.py
 ```
+
+**J1b (D-062):** job 35911 on compute01+03 passed 13/13; calibration chose 1 MB (top of probe range, no crossover found); no performance claim. 35665 (same tests) and A2 35615 still queued. J2/J3 not submitted.

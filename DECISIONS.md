@@ -516,3 +516,8 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
 - J1 (35665, compute00+compute01) is still queued; compute00 is held by other users' long jobs. Prepared `cluster_scripts/43_ext_e2_j1b_correctness_anypair.pbs` (copy of script 40; only name, results prefix `e2j1b_`, node request and node validation differ). Script 40 and job 35665 are unchanged.
 - PBS cannot express "any node except compute07" here (node resources: arch, host, mem, ncpus, vnode only; no negation in `select`), so the request line names two hosts (currently compute01 + compute03, to be re-checked before submission); the script accepts any two distinct nodes of compute00..compute06 and stops otherwise (checked on the cluster login node with sample node files).
 - Submission would need the student's approval, and approval to delete 35665 so that J1 is not run twice. `ext_clone` has not been pulled yet.
+
+## D-062 - J1b submitted as a second job and passed (2026-12-10)
+- Student's explicit approval: submit J1b once, keep J1 35665 and A2 35615. This supersedes the "delete 35665 first" condition in D-061. Submitted once: job 35911, compute01+compute03.
+- Result: 13/13 runs pass (`reports/ext_design/E2_J1B_RESULTS.md`). The chosen threshold (1 MB) is the top of the probe range, so no crossover was found; performance is undecided until J2.
+- 35665 is still queued and would repeat the same tests on compute00+01; the student decides whether to keep it. J2 and J3 are not submitted.

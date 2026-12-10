@@ -120,7 +120,7 @@ Diagram to draw: *start-up timeline: MPI_Init → short ping-pong (copy vs zero-
 | Item | Status |
 |---|---|
 | Design, code, unit tests, build, binary comparison | **done** |
-| J1: correctness + calibration on 2 nodes (job 35665) | **PENDING** (queued) |
+| J1: correctness + calibration on 2 nodes (job 35911, J1b) | **Done**: 13/13 runs pass; threshold chosen 1 MB (top of the probe range); no performance result |
 | J2: extension-off regression + threshold sweep | **PENDING** (not submitted) |
 | J3: Graph500 SCALE 22, NPB class B FT/IS/CG, 32 ranks | **PENDING** (not submitted) |
 | Any speed-up | **no claim until measured** |
@@ -137,7 +137,7 @@ Diagram to draw: *start-up timeline: MPI_Init → short ping-pong (copy vs zero-
 ## Slide 19 — Conclusions
 1. The registration-cache-free design **works**: zero MPI-pinned memory, correct results, from micro-benchmarks to applications at 64 ranks.
 2. The paper's **speed** claim holds only partly on our slower, different platform; we measured why.
-3. We added **E2**, a self-calibrating threshold with safe fallback; its cluster results are **pending**.
+3. We added **E2**, a self-calibrating threshold with safe fallback; its correctness test passed on 2 nodes; its performance tests are **pending**.
 4. Everything is reproducible: scripts, checksums, provenance audit, frozen tag.
 
 ## Slide 20 — Questions to expect (with short answers)

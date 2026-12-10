@@ -34,7 +34,7 @@ Scope: README, final report, status documents, repository structure. Method: rea
 ## 3. Final submission checklist
 **Content**
 - [ ] A2 / A3 / A4 either finished and added as labelled post-freeze results, or reported as **not run** in the report, README and slides
-- [ ] E2 J1 (correctness) result added or stated pending; J2/J3 likewise; no improvement claimed without non-overlapping measured ranges
+- [ ] E2 J1 (correctness, job 35911) result added; J2/J3 likewise; no improvement claimed without non-overlapping measured ranges
 - [ ] Report Sec. 1, 1b, 8, 10, 11, 12 re-read after the last result is added; every PENDING marker either replaced by data or kept
 - [ ] `PROVENANCE_AUDIT.md` and the manifest regenerated for post-freeze results (`RESULTS_MANIFEST_POSTFREEZE.sha256`; the tagged manifest is never rewritten)
 - [ ] Presentation figures only from real data (`reports/figures_*`), none invented

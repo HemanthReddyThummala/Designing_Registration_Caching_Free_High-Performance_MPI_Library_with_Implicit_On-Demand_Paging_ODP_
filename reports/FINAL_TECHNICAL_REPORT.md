@@ -407,7 +407,7 @@ With named per-process variants that keep the paper's algorithm, it does hold fr
 |---|---|
 | Design, implementation (patch 0011), unit tests (4135 checks) | **Done** |
 | Build on the cluster and binary comparison with the frozen build (only 2 new exported symbols, 8 existing functions changed: 2 start-up hooks and 6 `__LINE__` constants) | **Done** (`reports/ext_design/E2_L1_BUILD_VERIFICATION.md`) |
-| J1: correctness and calibration smoke test on 2 nodes (job 35665) | **PENDING** (queued) |
+| J1: correctness and calibration smoke test on 2 nodes (job 35911) | **Done**: 13/13 runs pass; chosen threshold 1 MB is the top of the probe range (`reports/ext_design/E2_J1B_RESULTS.md`) |
 | J2: extension-off regression against the baseline, threshold sweep | **PENDING** (not submitted) |
 | J3: applications (Graph500 SCALE 22, NPB class B FT/IS/CG at 32 ranks) | **PENDING** (not submitted) |
 | Any performance improvement | **No claim.** None has been measured |
@@ -420,7 +420,7 @@ With named per-process variants that keep the paper's algorithm, it does hold fr
 | A2 128-rank start-up and correctness check | job 35615 | queued |
 | A3 NPB class B, 128 ranks | job from `35_npb128_classB.pbs` | not submitted |
 | A4 Graph500 SCALE 26, 128 ranks | jobs from `36_…`, `37_…` | not submitted |
-| E2 J1 / J2 / J3 | jobs 35665 / – / – | J1 queued, others not submitted |
+| E2 J2 / J3 | jobs - / - | not submitted (J1 done: job 35911) |
 No row of this table is a result.
 
 ## Appendix A — Jobs and provenance
