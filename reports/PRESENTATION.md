@@ -83,7 +83,7 @@ Figure: `reports/figures_34027/fig11a_latency.png`, `fig11b_bandwidth.png` (exis
 *Notes:* We report this honestly: it is a finding, not a failure of the work.
 
 ## Slide 12 — Why? Two measured causes (blue)
-1. **The prefetch call blocks.** The paper treats prefetch as a background hint; on our driver the calling CPU waits (+9 to +20 µs per message; job 35368).
+1. **The prefetch call blocks.** The paper treats prefetch as a background hint; on our driver the calling CPU waits (+9 to +20 µs per message, job 35262; mechanism, job 35368).
 2. **The operating system takes pages away** (NUMA balancing, memory freeing) → page fault → "wait" signal. 148–341 invalidations per run; with OS-side settings they drop to 0 (job 35262).
 - With named variants that **keep the paper's algorithm** and avoid these two effects, Optimal reaches 1.00–1.04× Pin-down from 256 KB. These variants are **not** the paper's settings.
 - A residual 1.12–1.20× at 16–64 KB stays **unexplained**.
