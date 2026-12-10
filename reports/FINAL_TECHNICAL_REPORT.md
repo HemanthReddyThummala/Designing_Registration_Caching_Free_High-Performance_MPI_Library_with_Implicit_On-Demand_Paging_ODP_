@@ -1,10 +1,40 @@
 # Reproducing "Designing Registration Caching Free High-Performance MPI Library with Implicit On-Demand Paging (ODP) of InfiniBand" on the NHPC cluster
 
-_Technical report, second draft of 2026-12-09 (first draft 2026-12-06). **Only verified results are reported.** Items marked **PENDING** wait for jobs that have not finished or not been approved: **A2** (128-rank start-up and correctness check, job 35505, queued), **A3** (NPB class B at 128 ranks) and **A4** (Graph500 SCALE 26 at 128 ranks). Every number comes from a job listed in `PROVENANCE_AUDIT.md`, which gives for each job the commit, patch, library state, script, raw folder and report. The per-job reports in `reports/` hold the full tables._
+_Technical report, third draft of 2026-12-10 (first draft 2026-12-06). **Only verified results are reported.** Items marked **PENDING** wait for jobs that have not finished or not been approved: **A2** (128-rank start-up and correctness check, job 35615, queued), **A3** (NPB class B at 128 ranks) and **A4** (Graph500 SCALE 26 at 128 ranks). Every number comes from a job listed in `PROVENANCE_AUDIT.md`, which gives for each job the commit, patch, library state, script, raw folder and report. The per-job reports in `reports/` hold the full tables._
+
+**Freeze status.** The reproduction code and the evidence verified up to 2026-12-10 are frozen as Git tag **`reproduction-baseline-v1`** (commit `43fb29b`; patch 0001 md5 `52edf434…`; library md5 `576b17f3…`). Results that arrive later (A2–A4) are **post-freeze additions**, labelled as such and listed in a separate manifest. The extension (Sec. 11) lives on a separate branch.
 
 **Paper:** M. Li, X. Lu, H. Subramoni, D. K. Panda, HiPC 2017, pp. 62–71, DOI 10.1109/HiPC.2017.00017.
 
 ---
+
+## 0. The project in plain words (read this first)
+
+**The problem.** Computers in a cluster talk to each other over a very fast network (InfiniBand). To send data, the network card must be allowed to read the memory that holds it, and the operating system must promise not to move that memory. This promise is called **registration** or **pinning**. Doing it for every message is slow, so MPI libraries (the software parallel programs use to send messages) remember what they already pinned in a **registration cache**. The cache is complicated, and it keeps large amounts of memory locked.
+
+**The idea of the paper.** Newer network cards can handle memory the way the operating system does: the card asks "where is this page?" only when it needs it, like a library asking you to fetch a book only when someone wants to read it. This is **On-Demand Paging (ODP)**. With *implicit* ODP the whole address space is registered once, at program start, so no cache is needed and the library locks no memory.
+
+**What we did.** The authors' code is not public. We changed an open MPI library (MVAPICH2 2.3.7) so that it works in the four ways the paper compares:
+
+| Scheme | In one sentence |
+|---|---|
+| **Pin-down** | The traditional way: pin memory and keep a registration cache. This is the reference. |
+| **Explicit-ODP** | Register each buffer with ODP, one at a time (still needs a cache). |
+| **Implicit-ODP-Basic** | Register everything once; large messages are sent in small pieces through ready-made buffers (a copy). |
+| **Implicit-ODP-Optimal** | Register everything once; large messages go straight from the sender's memory to the receiver's memory without copies. |
+
+Then we ran the paper's tests on the university cluster (NHPC) and compared with the paper's claims.
+
+**What we found, in short.**
+1. The main promise holds: with one implicit registration **MPI pins no memory** and programs run correctly (all results verified).
+2. The speed promise (Optimal as fast as the traditional way) **did not hold in the paper's exact configuration on our hardware**: at 256 KB messages Optimal was 1.33× slower in latency. We measured two causes (a blocking prefetch call and the kernel taking pages away). With extra settings that keep the paper's algorithm, it comes close to Pin-down. Those settings are not the paper's.
+3. Part of the paper's experiments could not be repeated: the paper's AWP-ODC application is unavailable, 256 processes need more cores than we have, and the 128-process runs are still **pending**.
+
+**Reading guide.** Sec. 1–1b: results at a glance and paper-versus-ours for every figure. Sec. 2–4: background, what we built, hardware. Sec. 5–7: the measurements. Sec. 8–10: what is missing, risks, conclusion. Sec. 11: the extension we added (E2) and its status. Appendices: job list, how to repeat everything.
+
+**Glossary.** *HCA*: the InfiniBand network card. *Rendezvous*: the handshake used for large messages. *R3*: sending in pieces through buffers (copy). *RPUT/ZSR*: sending straight from user memory (zero-copy). *Page fault*: the card or CPU needs a page that is not mapped yet. *RNR NAK*: "receiver not ready, wait", sent while a fault is being served. *Invalidation*: the operating system takes a page away. *Prefetch*: mapping pages before they are needed. *Ratio to Pin-down*: our time divided by Pin-down's time (above 1 means slower); for bandwidth the ratio is inverted so that above 1 still means slower.
+
+**How the experiments were run (method).** Every job (i) checks that it runs on the intended nodes and the validated library (md5 recorded), (ii) runs a **data check** per scheme before any timing, (iii) repeats each measurement (3 times for the final baseline and for NPB class B / Graph500) with the order of schemes rotated, (iv) accepts a run only if its output is complete and its own verification passed (NPB "SUCCESSFUL", Graph500 validation of all BFS trees), and (v) keeps the raw files, whose SHA-256 checksums are in `RESULTS_MANIFEST.sha256`. Ranges and all repetitions are shown where the variation is large.
 
 ## 1. Summary
 
@@ -68,7 +98,7 @@ Status legend: **R** reproduced · **R-q** reproduced qualitatively (mechanism a
 - Result reports: `JOB_34026_VERBS_RESULTS.md`, `JOB_34027_PROTOCOL_RESULTS.md`, `FOLLOWUP_34029_34030_RESULTS.md`.
 
 ### 3.2 Stage 2: patched MVAPICH2 2.3.7 (D-027 onwards)
-- **Patch:** `mpi/patches/0001-odp-registration-modes.patch`, 10 files, about 740 lines.
+- **Patch:** `mpi/patches/0001-odp-registration-modes.patch`, 10 files, 823 insertions and 2 deletions (checked against the extension build, 2026-12-10).
 - **Build:** user-space, by `mpi/build_mvapich2.sh`.
 
 | Paper scheme (Table II) | MVAPICH2 settings |
@@ -90,7 +120,7 @@ Status legend: **R** reproduced · **R-q** reproduced qualitatively (mechanism a
 
 | token | setting | purpose |
 |---|---|---|
-| `pf0` / `pf3` | `MV2_ODP_ZSR_PREFETCH=0` / `3` | no per-message prefetch / the paper's prefetch points moved to an asynchronous helper thread (in application runs the helper inherits, and shares, its rank's core; an experimental variant `pf4` with explicit helper placement was implemented on `master` as patch 0002 and built into a **separate** install; **no reported result uses it**, and it is removed from the reproduction tree at the freeze, D-041/D-042) |
+| `pf0` / `pf3` | `MV2_ODP_ZSR_PREFETCH=0` / `3` | no per-message prefetch / the paper's prefetch points moved to an asynchronous helper thread (in application runs the helper inherits, and shares, its rank's core; an experimental variant `pf4` with explicit helper placement was implemented as patch 0002 and built into a **separate** install; **no reported result uses it**; it was removed from the reproduction tree at the freeze (D-041/D-042/D-056) and is recoverable from tag `pf4-snapshot-2026-12-08`) |
 | `rnr1` | `MV2_DEFAULT_MIN_RNR_TIMER=1` | 0.01 ms RNR wait instead of 0.64 ms (paper Fig. 6 "Tuned") |
 | `mpl` | `MV2_ODP_MEMPOLICY=local` | an explicit local memory policy; the kernel's NUMA balancing then skips the process (no kernel change) |
 | `mma` | `MALLOC_MMAP_MAX_=0 MALLOC_TRIM_THRESHOLD_=-1` | malloc keeps freed memory, so pages are not unmapped and re-faulted |
@@ -363,7 +393,35 @@ The performance claim (Optimal ≈ Pin-down) does not hold in the paper's exact 
 
 With named per-process variants that keep the paper's algorithm, it does hold from 256 KB up in micro-benchmarks, and it nearly holds for the class-A applications; those are diagnostic variants, not the paper's settings.
 
-**Still to do for the final version:** A2 → A3 → A4 at 128 processes (Sec. 7), then update Sec. 1b, 7 and 8 with the measured numbers.
+**Still to do for the final version:** A2 → A3 → A4 at 128 processes (Sec. 7), then update Sec. 1b, 7 and 8 with the measured numbers. If they cannot be run in the available time they remain **PENDING** and are reported as not run; no claim is made about 128 or 256 processes.
+
+## 11. Extension E2 (separate branch `extension/performance-improvements`) — status
+
+**Not part of the frozen reproduction.** It is built from the tag `reproduction-baseline-v1` into a separate patch (`mpi/patches_ext/0011-…`), a separate install (`mpi_work_ext/`) and a separate clone, so nothing above depends on it.
+
+**Motivation (from our measurements).** The paper fixes one rule for large messages. On our platform the copy path (Basic) is faster than the zero-copy path (Optimal) from 16 KB to 256 KB, and Optimal is faster at some larger sizes (Sec. 6.0). MVAPICH2 already has a static size threshold between the two (`MV2_INTER_NODE_R3_THRESHOLD`); setting it by hand is existing tuning, **not** our contribution.
+
+**What E2 (level L1) adds.** At program start the library **measures both paths on the running machine**, picks the threshold, makes **all ranks agree** on it (otherwise sender and receiver could choose different protocols), and **falls back to the original threshold** on any failure. Off by default (`MV2_ODP_EXT_ADAPTIVE=calibrate` turns it on).
+
+| Item | Status |
+|---|---|
+| Design, implementation (patch 0011), unit tests (4135 checks) | **Done** |
+| Build on the cluster and binary comparison with the frozen build (only 2 new exported symbols, 8 existing functions changed: 2 start-up hooks and 6 `__LINE__` constants) | **Done** (`reports/ext_design/E2_L1_BUILD_VERIFICATION.md`) |
+| J1: correctness and calibration smoke test on 2 nodes (job 35665) | **PENDING** (queued) |
+| J2: extension-off regression against the baseline, threshold sweep | **PENDING** (not submitted) |
+| J3: applications (Graph500 SCALE 22, NPB class B FT/IS/CG at 32 ranks) | **PENDING** (not submitted) |
+| Any performance improvement | **No claim.** None has been measured |
+
+**Known limits.** Hang inside a measurement block; fatal MPI errors; inconsistent environment settings across ranks; truncated-receive errors untested; the calibration uses one process pair in an idle network. Not done: E1 (prefetch elision), online adaptation (L2).
+
+## 12. Pending-results register
+| Item | Planned evidence | State |
+|---|---|---|
+| A2 128-rank start-up and correctness check | job 35615 | queued |
+| A3 NPB class B, 128 ranks | job from `35_npb128_classB.pbs` | not submitted |
+| A4 Graph500 SCALE 26, 128 ranks | jobs from `36_…`, `37_…` | not submitted |
+| E2 J1 / J2 / J3 | jobs 35665 / – / – | J1 queued, others not submitted |
+No row of this table is a result.
 
 ## Appendix A — Jobs and provenance
 The complete job-by-job table (script version, library state, result folder, report, raw-file checks, provenance grade) is in **`reports/PROVENANCE_AUDIT.md`**. Main data jobs:
@@ -373,14 +431,14 @@ The complete job-by-job table (script version, library state, result folder, rep
 - Graph500: 35269 (smoke), 35303, 35357; no-prefetch variant 35323, overhead 35324;
 - AWP: 35274 (functional check);
 - platform: 35313 (compute07), 35368 (prefetch diagnostic), 35379 (stopped, no measurement);
-- **pending:** A2 (job 35505 was deleted from the queue on 2026-12-10 without running), A3, A4 (calibration job 36, measurement job 37).
+- **pending:** A2 (job 35505 was deleted from the queue on 2026-12-10 without running; resubmitted once as **job 35615**, queued), A3, A4 (calibration job 36, measurement job 37). Whatever they produce is labelled post-freeze.
 All raw files are fixed by `reports/RESULTS_MANIFEST.sha256`.
 
 ## Appendix B — Reproduce
 **Prerequisites:** a cluster account with PBS, InfiniBand HCAs with ODP support, and the paper's four schemes. Work only in your own project directory. Commands below are those used here; paths are ours.
 
-1. **Get the code:** `git clone <repository>`; the patch is `mpi/patches/0001-odp-registration-modes.patch`. *Note:* `mpi/build_mvapich2.sh` applies **every** patch in `mpi/patches/`. The validated build uses patch 0001 only, as of commit `3510b11`; the experimental `0002` patch (pf4) is removed from the tree at the freeze.
-2. **Build MVAPICH2 2.3.7 + patch** (user space, login node, in a session that stays open ≈ 15 min): `mpi/build_mvapich2.sh` → `<project>/mpi_work/install`. Configure line: `--with-device=ch3:mrail --with-rdma=gen2 --with-pm=hydra --with-pbs=/opt/pbs --disable-mcast --enable-fortran=all`.
+1. **Get the code:** `git clone <repository>` and `git checkout reproduction-baseline-v1` (the frozen reproduction; `master` may later gain documents and post-freeze results); the patch is `mpi/patches/0001-odp-registration-modes.patch`. *Note:* `mpi/build_mvapich2.sh` applies **every** patch in `mpi/patches/`. The validated build uses patch 0001 only, as of commit `3510b11`; the experimental `0002` patch (pf4) was removed from the tree at the freeze and is recoverable from tag `pf4-snapshot-2026-12-08`.
+2. **Build MVAPICH2 2.3.7 + patch** (user space, login node, in a session that stays open ≈ 25 min on a shared login node (an incremental rebuild takes minutes)): `mpi/build_mvapich2.sh` → `<project>/mpi_work/install`. Configure line: `--with-device=ch3:mrail --with-rdma=gen2 --with-pm=hydra --with-pbs=/opt/pbs --disable-mcast --enable-fortran=all`.
 3. **Check the build:** `md5sum mpi_work/install/lib/libmpi.so.12.1.1` — ours: `576b17f3411046ad5968bd711d72b941`. A different compiler or time gives a different checksum; then record yours. Jobs 33 onward stop if it differs from the value in the script.
 4. **Run a job:** `qsub cluster_scripts/<NN>_*.pbs` from the repository root (POSIX `sh` scripts; our site's wrapper runs them as another account and writes to `~/.pbs_route/output/`). Results go to `odp_results/<name>_<JOBID>/`.
    - **Final Fig. 11 baseline:** `cluster_scripts/33_fig11_baseline.pbs` (compute00 + compute01, ≈ 6–12 min).

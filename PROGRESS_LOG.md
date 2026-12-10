@@ -507,3 +507,5 @@ Newest entries at the bottom. Never delete old entries.
 
 ## 2026-12-10 — B0/B1 builds verified on the cluster (assistant)
 - B0 vs frozen: identical sources and exported symbols; size difference explained (376 path strings x 4). B1: one compile defect in my patch (split string literal) fixed (`edd28fc`), rebuilt: 0 errors, +2 exported symbols, 8 changed functions explained (D-059). Unit test re-run on the cluster. Disclosed three earlier laptop runs of non-MPI helper code. Time ledger: about 2.7 h used. No job submitted.
+## 2026-12-10 — Documentation pass during the queue wait (assistant)
+- README, final report third draft, submission audit (D-060). Jobs 35665 (J1) and 35615 (A2) still queued at 06:48, untouched; nothing run locally. Time ledger: about 4.4 h of the 12–14 h budget used (queue waiting counted only when I worked), remaining about 7.6–9.6 h.
