@@ -1,0 +1,232 @@
+\documentclass[10pt,twocolumn]{article}
+\usepackage[letterpaper,top=0.62in,bottom=0.75in,left=0.62in,right=0.62in]{geometry}
+\usepackage{mathptmx,graphicx,booktabs,microtype,url,tikz,enumitem}
+\usepackage[font=footnotesize,labelsep=period]{caption}
+\usetikzlibrary{arrows,positioning}
+\setlength{\columnsep}{0.22in}
+\setlength{\parindent}{1em}
+\setlength{\parskip}{0pt}
+\pagestyle{empty}
+\renewcommand\thetable{\Roman{table}}
+\renewcommand\figurename{Fig.}
+\renewcommand\tablename{TABLE}
+\makeatletter
+\renewcommand\thesection{\Roman{section}}
+\renewcommand\section{\@startsection{section}{1}{\z@}{-1.1ex plus -.3ex}{0.5ex}{\centering\normalsize\scshape}}
+\renewcommand\@seccntformat[1]{\csname the#1\endcsname.\ }
+\makeatother
+\setlength{\textfloatsep}{6pt plus 2pt}
+\setlength{\floatsep}{5pt plus 2pt}
+\setlength{\dbltextfloatsep}{6pt plus 2pt}
+\newcommand{\head}[1]{\smallskip\noindent\textbf{#1}\ }
+
+\begin{document}
+\twocolumn[
+\begin{center}
+{\fontsize{20}{23}\selectfont Registration-Cache-Free MPI with Implicit ODP:\\ Reproduction and Start-up Calibration of Rendezvous\par}
+\vspace{7pt}
+{\normalsize Hemanth Reddy Thummala\\
+International Institute of Information Technology Bangalore, India\\
+Roll number BT2024105\par}
+\vspace{9pt}
+\end{center}]
+
+\noindent{\footnotesize\bfseries\textit{Abstract}---InfiniBand needs communication buffers to be registered, and MPI
+libraries hide the cost with a registration cache that keeps memory pinned. Li et al.\ replace it with
+implicit On-Demand Paging (ODP) and two rendezvous designs. We rebuild their four schemes in MVAPICH2 2.3.7
+on a Connect-IB cluster (4\,GB/s). Implicit ODP pins no application memory, but the zero-copy design (Optimal) is
+1.33$\times$ slower than pinning at 256\,KB, not equal to it. We then add a start-up calibration that measures
+the copy and zero-copy paths and sets the protocol threshold consistently on all ranks. It passed all
+correctness runs on two nodes. \input{gen/j2_verdict.tex}\par}
+
+\fontsize{9.5}{11}\selectfont
+\section{Introduction}
+Before an InfiniBand adapter (HCA) may read or write a buffer, the buffer must be registered, which pins its
+pages. Registration is slow, so MPI libraries cache registrations; the cache costs memory, complexity and
+pinned pages. With ODP~\cite{odp} the HCA takes page faults like a CPU, and \emph{implicit} ODP registers the
+whole address space with one key. Li, Lu, Subramoni and Panda~\cite{li17} use that key to build an MPI library
+with no registration cache.
+
+\head{Limitation.} Their library is not public, and their results come from one platform (ConnectX-4 EDR).
+Which rendezvous path is faster depends on message size and hardware, but is fixed by the scheme or by a
+manually set threshold.
+
+\head{Questions.} (Q1) Do the paper's schemes and trends reproduce on different hardware? (Q2) Can a library
+choose the copy/zero-copy threshold at start-up, safely? (Q3) Does that choice improve performance?
+
+\head{Whose work is what.} The ODP idea and the four schemes are the paper's~\cite{li17}. MVAPICH2
+2.3.7~\cite{mv2} already had pin-down caching, packetized rendezvous and a manual threshold
+(\texttt{MV2\_INTER\_NODE\_R3\_THRESHOLD}). Ours are the reconstruction of the schemes inside it, their
+evaluation, and the start-up calibration (called E2).
+
+\section{Design and Implementation}
+\begin{table}[b]
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llll@{}}
+\toprule
+Scheme & Registration & Large-message path & Copies\\
+\midrule
+Pin-down & pinned, cached & RDMA write & no\\
+Explicit-ODP & ODP per buffer, cached & RDMA write & no\\
+Implicit-Basic & one implicit key & packets, send/recv & yes\\
+Implicit-Optimal & one implicit key & rendezvous, send/recv & no\\
+\bottomrule
+\end{tabular}
+\caption{The four schemes of~\cite{li17} as rebuilt.}
+\label{tab:sch}
+\end{table}
+\head{Four schemes} (Table~\ref{tab:sch}) were added by one patch of 823 lines over 10 files. In the implicit
+schemes the library registers the address space once in \texttt{MPI\_Init} and bypasses the registration
+cache. Our HCA rejects an implicit key with remote access, so data moves by local-key send/receive only.
+Optimal uses a second set of queue pairs: the receiver posts the user buffer, prefetches it and sends
+clear-to-send; the sender issues one zero-copy send, with no finish message. Basic instead copies the message
+in packets through pre-allocated buffers.
+
+
+\head{E2 calibration} (Fig.~\ref{fig:e2}) is a second patch of 313 added lines, off by default
+(\texttt{MV2\_ODP\_EXT\_ADAPTIVE=calibrate}). At the end of \texttt{MPI\_Init}, rank 0 and one rank on another
+node ping-pong 16\,KB--1\,MB messages, forcing each path in turn by setting the existing threshold in lockstep
+(2 rounds of 5 warm-up and 50 timed iterations; median). The threshold $T$ is the largest size up to which the
+copy path is never more than 3\% slower. Sender and receiver must pick the same path, so rank 0 broadcasts $T$
+and an all-reduce checks that every rank holds it. On a timeout, a failed protocol self-check (the zero-copy
+send counter must match the forced path) or disagreement, \emph{all} ranks keep the original threshold. The
+per-message code is unchanged.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\scriptsize,node distance=2.6mm,>=latex,
+ b/.style={draw,rounded corners=1pt,align=center,inner sep=2.2pt,minimum width=23mm}]
+\node[b] (a) {\texttt{MPI\_Init}: ranks connected};
+\node[b,below=of a] (m) {two ranks on two nodes ping-pong\\copy vs zero-copy, 16\,KB--1\,MB};
+\node[b,below=of m] (d) {rank 0 decides $T$, broadcasts it};
+\node[b,below=of d] (g) {all-reduce: same $T$, no failure?};
+\node[b,below left=3.2mm and -9mm of g] (y) {yes: use $T$};
+\node[b,below right=3.2mm and -9mm of g] (n) {no: all keep original};
+\node[b,below=11mm of g] (r) {message size $\le T$: copy; else zero-copy};
+\draw[->] (a)--(m);\draw[->] (m)--(d);\draw[->] (d)--(g);
+\draw[->] (g)--(y);\draw[->] (g)--(n);\draw[->] (y)--(r);\draw[->] (n)--(r);
+\end{tikzpicture}
+\caption{E2 start-up calibration and agreement.}
+\label{fig:e2}
+\end{figure}
+
+\section{Methodology}
+\head{Testbed.} NHPC cluster: nodes with $2\times$10-core Xeon E5-2630 v4, 125\,GB, Mellanox Connect-IB
+(3.97\,GB/s measured, about $3\times$ slower than the paper's), CentOS 7.4, MLNX\_OFED 4.3, PBS. The device
+does not advertise implicit ODP, but registration works and page-fault counters confirm faulting. One of 8
+nodes cannot start jobs and is excluded.
+
+\head{Workloads.} OSU latency and bandwidth~\cite{mv2} (1\,B--4\,MB, 2 nodes), NPB class B~\cite{npb}, and
+Graph500. Each micro-benchmark and class B point has 3 repetitions in rotated order on exclusive nodes. A
+difference is called real only if the min--max ranges do not overlap. All schemes use a 16\,KB eager limit.
+
+\section{Evaluation}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{gen/results.pdf}
+\caption{(a) Latency relative to Pin-down and (b) bandwidth, 2 nodes. (c) NPB class B time relative to
+Pin-down, 64 ranks, log scale (colours as in (a)). (d) The two paths as timed by E2 at start-up. Means of 3 runs, except (d):
+one calibration with medians of 100 samples.}
+\label{fig:res}
+\end{figure*}
+\begin{table}[t]
+\centering\scriptsize\setlength{\tabcolsep}{3.4pt}
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{Latency ($\mu$s)} & \multicolumn{3}{c}{Bandwidth (MB/s)}\\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+Size & Pin-down & Basic & Optimal & Pin-down & Basic & Optimal\\
+\midrule
+\input{gen/a1_rows.tex}
+\end{tabular}
+\caption{Reproduction baseline (means of 3). Explicit-ODP is within 2\% of Pin-down. Basic at 512\,KB--2\,MB
+is bimodal: one run in three differs by up to 40\%.}
+\label{tab:a1}
+\end{table}
+
+\head{Q1: what reproduces.} Pinned application memory falls from gigabytes (4.6\,GB for FT class B, 64 ranks)
+to zero with implicit ODP, and up to 16\,KB the implicit schemes match Pin-down. Explicit-ODP tracks Pin-down
+throughout. Optimal does \emph{not}: at 256\,KB it is 1.33$\times$ Pin-down in latency (paper 0.99$\times$)
+while Basic is 1.09$\times$ (paper 1.27$\times$). In applications (Fig.~\ref{fig:res}c) the implicit schemes
+take 1.0--3.0$\times$ Pin-down, except FT: Basic 33.5$\times$, Optimal 5.35$\times$. Graph500 (SCALE 22/24)
+gives Basic 1.21--1.39$\times$ and Optimal 1.40--1.51$\times$.
+
+\head{Why Optimal is slower here.} The prefetch call returns only after the mapping work, adding 9--20\,$\mu$s
+per message, and the operating system invalidates pages, causing receiver-not-ready retries. Separately named
+settings (no blocking prefetch, local memory policy, no \texttt{malloc} trimming, shorter retry timer) bring
+Optimal to 1.00--1.04$\times$ Pin-down latency from 256\,KB. They are diagnostics, not the paper's design.
+
+\head{Q2: correctness of E2.} On two nodes, 13 of 13 runs passed: data checks with 2 and 8 ranks; E2 off
+printing nothing; a forced timeout and an injected disagreement both falling back on all ranks; and the other
+schemes reporting ``not applicable''. Calibration adds 312--322\,ms to start-up. All five calibrated runs
+chose $T=1$\,MB, the largest size probed, because copy won or tied at every size (Fig.~\ref{fig:res}d). $T$ is
+therefore a limit of the probe range, not a measured optimum.
+
+\begin{table}[t]
+\centering\scriptsize\setlength{\tabcolsep}{3.4pt}
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{Latency ($\mu$s)} & \multicolumn{3}{c}{Bandwidth (MB/s)}\\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+Size & E2 off & E2 on & change & E2 off & E2 on & change\\
+\midrule
+\input{gen/j2_rows.tex}
+\end{tabular}
+
+\vspace{3pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Time (s), 32 ranks & Pin-down & Optimal & Optimal + E2\\
+\midrule
+\input{gen/j3_rows.tex}
+\end{tabular}
+\caption{E2 against paper Optimal (means of 3; $\circ$: ranges overlap; --: not measured).}
+\label{tab:e2}
+\end{table}
+
+\head{Q3: performance of E2.} \input{gen/j2_text.tex}
+\input{gen/j3_text.tex}
+The calibration times one ping-pong with a reused buffer, which measures latency; it says nothing about many
+outstanding messages. In the baseline (Table~\ref{tab:a1}) the copy path wins latency at 1\,MB but loses
+bandwidth, so a latency-only rule can choose badly for streaming traffic. Where the copy path does help, the
+manual threshold could achieve it too: E2 contributes the automatic, rank-consistent choice, not a new
+protocol.
+
+\section{Challenges and Solutions}
+\begin{itemize}[leftmargin=*,nosep]
+\item \textbf{No remote access on the implicit key:} the rendezvous was built on send/receive.
+\item \textbf{First-touch faults on new buffer pools} made FT class A take 88\,s; prefetching the pools gave
+0.49\,s.
+\item \textbf{Graph500 deadlocked} in a lazy collective set-up; shared-memory collectives were disabled for
+all schemes alike.
+\item \textbf{A faulty node and a busy queue:} the node was excluded and jobs were allowed to use any
+eligible pair.
+\item \textbf{Mismatched protocol choices could hang a run:} hence the agreement step and all-rank fallback.
+\end{itemize}
+
+\section{Limitations and Conclusion}
+Applications were measured at 64 ranks, not the paper's 128; the 128-rank runs did not get nodes and are not
+reported. 256 ranks exceed the cluster, and the paper's AWP-ODC code is unavailable. Optimal and Explicit-ODP
+are our reading of the paper's text. E2 measures one process pair in an idle network, cannot recover from a
+hang inside a measurement block, and assumes identical settings on all ranks; online adaptation is future
+work. Implicit ODP removes the registration cache and pinned application memory on this cluster, but its
+zero-copy design needs platform-specific care to approach pinned performance. E2 chooses a protocol threshold
+safely at start-up; including a bandwidth test in the calibration is the natural next step.
+
+\head{Acknowledgment.} An AI assistant (Claude) helped write code, job scripts, analysis scripts and this
+text. Every number comes from jobs run on the cluster.
+
+\head{Code.} \url{https://github.com/HemanthReddyThummala/Designing_Registration_Caching_Free_High-Performance_MPI_Library_with_Implicit_On-Demand_Paging_ODP_}, branch \texttt{extension/performance-improvements}.
+
+\begin{thebibliography}{9}\footnotesize\setlength{\itemsep}{0pt}
+\bibitem{li17} M. Li, X. Lu, H. Subramoni, and D. K. Panda, ``Designing registration caching free
+high-performance MPI library with implicit on-demand paging (ODP) of InfiniBand,'' in \emph{Proc. HiPC}, 2017.
+\bibitem{odp} I. Lesokhin \emph{et al.}, ``Page fault support for network controllers,'' in \emph{Proc. ACM
+ASPLOS}, 2017.
+\bibitem{mv2} Network-Based Computing Laboratory, ``MVAPICH2 and OSU Micro-Benchmarks,''
+\url{http://mvapich.cse.ohio-state.edu}.
+\bibitem{npb} D. H. Bailey \emph{et al.}, ``The NAS parallel benchmarks,'' \emph{Int. J. Supercomputer
+Applications}, vol. 5, no. 3, 1991.
+\end{thebibliography}
+\end{document}
