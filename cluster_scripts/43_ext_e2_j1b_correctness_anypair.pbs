@@ -1,0 +1,169 @@
+#!/bin/bash
+#==============================================================================
+# 43_ext_e2_j1b_correctness_anypair.pbs - EXTENSION E2 (L1), job J1b: the J1 smoke +
+#     correctness test of 40_ext_e2_j1_correctness.pbs on ANY TWO eligible nodes
+#     (compute00-compute06; compute07 excluded). Same tests, ranks, checks and checksums.
+#     PREPARED, NOT SUBMITTED. Needs the student's separate approval (D-055/D-057).
+#
+# What:  with the EXTENSION build (mpi_work_ext/install, patch 0001 + 0011):
+#        c1  calibration OFF (Optimal paper settings)       -> no E2 output, data OK
+#        c2  calibrate, Optimal, 2 ranks (1 per node)       -> threshold chosen, data OK
+#        c3  calibrate, Optimal, 8 ranks (4 per node)       -> same, 8-rank agreement
+#        c4  calibrate, Basic   -> "not applicable", original threshold, data OK
+#        c5  calibrate, Pin-down-> "not applicable", data OK
+#        c6  calibrate, timeout 1 ms -> FALLBACK (timeout) on all ranks, data OK
+#        c7  calibrate, one rank deviates (test hook) -> FALLBACK (disagree), data OK
+#        s1-s3 three more calibration starts (threshold/tables recorded)
+#        data check (mpi_odp_check) per scheme with the extension library, E2 off
+#        Every run is verified: exit code, "E2_CORRECTNESS ... PASS", expected E2 lines.
+#        The job STOPS at the first failure.
+# Nodes: two distinct nodes out of compute00..compute06, whole nodes, exclusive.
+#        PBS here cannot express "any node except compute07" (the nodes carry only
+#        arch/host/mem/ncpus/vnode, and select has no negation), so the #PBS select line
+#        MUST name two hosts. Before submitting, check `pbsnodes` and edit the two host=
+#        values to two idle eligible nodes. The job validates the allocation and stops
+#        before any MPI run if it is not two distinct eligible nodes.
+# Estimate: 10-20 min; walltime 40 min.
+# Results: /home/student4/.pbs_route/output/odp_results/e2j1b_<JOBID>/
+#==============================================================================
+#PBS -N odp_e2_j1b
+#PBS -q workq
+#PBS -l select=1:ncpus=20:mpiprocs=20:host=compute01+1:ncpus=20:mpiprocs=20:host=compute03
+#PBS -l place=scatter:excl
+#PBS -l walltime=00:40:00
+#PBS -j oe
+
+set -u
+DEFAULT_REPO=/home/student4/BT2024105/ext_clone
+MPI_FROZEN=/home/student4/BT2024105/mpi_work/install
+MPI=/home/student4/BT2024105/mpi_work_ext/install
+LIBMPI_FROZEN_MD5=576b17f3411046ad5968bd711d72b941
+LIBMPI_EXT_MD5=e302c5a515e8370f468da225a13a80db        # B1 build (E2_L1_BUILD_VERIFICATION.md)
+PATCH0011_MD5=4febc0e05d71e2ae78d50a140cb9cd52
+PATCH0001_MD5=52edf434fa0e34ce236abfbd27ee6bea
+REPO_ROOT=""
+for cand in "${PBS_O_WORKDIR:-}" "$DEFAULT_REPO"; do
+    if [ -n "$cand" ] && [ -f "$cand/cluster_scripts/lib_pair.sh" ] && [ -d "$cand/mpi/patches_ext" ]; then
+        REPO_ROOT=$(cd "$cand" && pwd -P); break
+    fi
+done
+[ -n "$REPO_ROOT" ] || { echo "ERROR: extension repository not found"; exit 1; }
+cd "$REPO_ROOT" || exit 1
+echo "===== job start $(date) on $(hostname); id=$(id -un); repo=$REPO_ROOT"
+. "$REPO_ROOT/cluster_scripts/lib_pair.sh" || exit 1
+results_init e2j1b || exit 1
+start_job_log
+stop() { echo "STOPPING: $*"; echo "===== STOPPED $(date) ====="; exit 1; }
+
+echo "nodes: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ')"
+node_sharing_check
+_nodes=$(sed 's/\..*//' "$PBS_NODEFILE" | sort -u)
+[ "$(echo "$_nodes" | grep -c .)" = 2 ] || stop "expected exactly two distinct nodes, got: $(echo $_nodes)"
+for _h in $_nodes; do
+    case "$_h" in
+        compute0[0-6]) ;;
+        *) stop "node $_h is not eligible (only compute00..compute06; compute07 is excluded)" ;;
+    esac
+done
+echo "eligible node pair: $(echo $_nodes)"
+
+# provenance: frozen install unchanged, extension install recorded
+_f=$(md5sum "$MPI_FROZEN/lib/libmpi.so.12.1.1" | cut -c1-32)
+[ "$_f" = "$LIBMPI_FROZEN_MD5" ] || stop "frozen libmpi md5 changed ($_f)"
+[ -x "$MPI/bin/mpiexec" ] || stop "extension install missing: $MPI"
+_e=$(md5sum "$MPI/lib/libmpi.so.12.1.1" | cut -c1-32)
+[ "$_e" = "$LIBMPI_EXT_MD5" ] || stop "extension libmpi md5 $_e is not the verified B1 build $LIBMPI_EXT_MD5"
+[ "$(md5sum mpi/patches_ext/0011-ext-e2-startup-calibration.patch | cut -c1-32)" = "$PATCH0011_MD5" ] || stop "patch 0011 md5 differs from the verified one"
+[ "$(md5sum mpi/patches/0001-odp-registration-modes.patch | cut -c1-32)" = "$PATCH0001_MD5" ] || stop "patch 0001 md5 differs"
+[ -z "$(git status --porcelain 2>&1)" ] || stop "ext_clone working tree is not clean"
+{
+    echo "frozen libmpi md5 $_f (expected $LIBMPI_FROZEN_MD5)"
+    echo "extension libmpi md5 $_e"; ls -l --time-style=full-iso "$MPI/lib/libmpi.so.12.1.1"
+    _ref=$(sed 's/^ref: //' "$REPO_ROOT/.git/HEAD")
+    echo "ext_clone ref $_ref commit: $(cat "$REPO_ROOT/.git/$_ref" 2>/dev/null)"
+    echo "working-tree changes (empty = clean):"; git status --porcelain 2>&1
+    echo "patch 0001 md5: $(md5sum mpi/patches/0001-odp-registration-modes.patch | cut -c1-32) (expected 52edf434fa0e34ce236abfbd27ee6bea)"
+    echo "patch 0011 md5: $(md5sum mpi/patches_ext/0011-ext-e2-startup-calibration.patch | cut -c1-32)"
+    echo "PBS job: ${PBS_JOBID:-?}"; cat "$PBS_NODEFILE"
+    echo "job script md5 (as run): $(md5sum "$0" 2>/dev/null | cut -c1-32)"
+} | tee "$OUT/provenance.txt"
+cp "$0" "$OUT/job_script_as_run.pbs" 2>/dev/null
+export PATH="$MPI/bin:$PATH"
+export LD_LIBRARY_PATH="$MPI/lib:${LD_LIBRARY_PATH:-}"
+mpiexec -info 2>&1 | grep -i -E "Launchers available" | grep -q -w pbs || stop "no PBS launcher"
+mkdir -p "$OUT/bin"
+mpicc -O2 -std=gnu99 -o "$OUT/bin/mpi_odp_check" mpi/tests/mpi_odp_check.c || stop "compile mpi_odp_check failed"
+mpicc -O2 -std=gnu99 -Wall -o "$OUT/bin/e2_correctness" mpi/tests/ext/e2_correctness.c 2> "$OUT/compile_e2_correctness.txt" || stop "compile e2_correctness failed"
+
+COMMON="MV2_USE_RDMA_FAST_PATH=0 MV2_USE_SRQ=0 MV2_ODP_STATS=1 MV2_SHOW_ENV_INFO=0 MV2_ENABLE_AFFINITY=0 MV2_SUPPRESS_JOB_STARTUP_PERFORMANCE_WARNING=1 MV2_USE_RDMA_CM=0 MV2_USE_ZCOPY_BCAST=0 MV2_USE_ZCOPY_REDUCE=0 MV2_IBA_EAGER_THRESHOLD=16384 MV2_VBUF_TOTAL_SIZE=16384"
+senv() {
+    case $1 in
+        pin)      ENV="MV2_ODP_MODE=pin MV2_RNDV_PROTOCOL=RPUT" ;;
+        basic)    ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=R3" ;;
+        optimal)  ENV="MV2_ODP_MODE=implicit MV2_RNDV_PROTOCOL=RPUT MV2_ODP_ZSR=1" ;;
+        *) stop "unknown scheme $1" ;;
+    esac
+}
+run() {   # run <tag> <nranks> <ppn> <env...> -- <program>
+    _tag=$1; _n=$2; _ppn=$3; shift 3
+    _envs=""
+    while [ "$1" != "--" ]; do _envs="$_envs -genv ${1%%=*} ${1#*=}"; shift; done
+    shift
+    echo "[$(date +%T)] $_tag"
+    # shellcheck disable=SC2086
+    timeout 300 mpiexec -launcher pbs -n "$_n" -ppn "$_ppn" $_envs "$@" > "$OUT/$_tag.txt" 2>&1
+    _rc=$?
+    echo "   exit=$_rc $(grep -h -E '^E2_CORRECTNESS|^MPI_ODP_CHECK errors' "$OUT/$_tag.txt")"
+    grep -h "MV2_ODP_EXT_E2" "$OUT/$_tag.txt" | head -3
+    [ "$_rc" = 0 ] || stop "$_tag exit $_rc (see $_tag.txt)"
+}
+need() { grep -q -E "$2" "$OUT/$1.txt" || stop "$1: expected pattern not found: $2"; }
+forbid() { if grep -q -E "$2" "$OUT/$1.txt"; then stop "$1: unexpected pattern: $2"; fi; }
+PASS='^E2_CORRECTNESS errors=0 PASS'
+CORR="$OUT/bin/e2_correctness"
+
+senv optimal; OPT="$ENV"
+senv basic;   BAS="$ENV"
+senv pin;     PIN="$ENV"
+
+# data check of the extension library in every scheme, E2 off
+for s in pin basic optimal; do senv $s
+    # shellcheck disable=SC2086
+    run "check_$s" 2 1 $COMMON $ENV -- "$OUT/bin/mpi_odp_check"
+    need "check_$s" "^MPI_ODP_CHECK errors=0 PASS"
+done
+
+# c1: OFF -> no E2 output at all
+# shellcheck disable=SC2086
+run c1_off_optimal 2 1 $COMMON $OPT -- "$CORR"; need c1_off_optimal "$PASS"; forbid c1_off_optimal "MV2_ODP_EXT_E2"
+# c2: calibrate, 2 ranks
+# shellcheck disable=SC2086
+run c2_cal_optimal_n2 2 1 $COMMON $OPT MV2_ODP_EXT_ADAPTIVE=calibrate -- "$CORR"
+need c2_cal_optimal_n2 "$PASS"; need c2_cal_optimal_n2 "MV2_ODP_EXT_E2: threshold [0-9]+ bytes"; forbid c2_cal_optimal_n2 "FALLBACK"
+# c3: calibrate, 8 ranks (4 per node)
+# shellcheck disable=SC2086
+run c3_cal_optimal_n8 8 4 $COMMON $OPT MV2_ODP_EXT_ADAPTIVE=calibrate -- "$CORR"
+need c3_cal_optimal_n8 "$PASS"; need c3_cal_optimal_n8 "MV2_ODP_EXT_E2: threshold [0-9]+ bytes"; forbid c3_cal_optimal_n8 "FALLBACK"
+# c4/c5: not applicable
+# shellcheck disable=SC2086
+run c4_cal_basic 2 1 $COMMON $BAS MV2_ODP_EXT_ADAPTIVE=calibrate -- "$CORR"; need c4_cal_basic "$PASS"; need c4_cal_basic "not applicable"
+# shellcheck disable=SC2086
+run c5_cal_pin 2 1 $COMMON $PIN MV2_ODP_EXT_ADAPTIVE=calibrate -- "$CORR"; need c5_cal_pin "$PASS"; need c5_cal_pin "not applicable"
+# c6: timeout -> fallback
+# shellcheck disable=SC2086
+run c6_cal_timeout 2 1 $COMMON $OPT MV2_ODP_EXT_ADAPTIVE=calibrate MV2_ODP_EXT_CAL_TIMEOUT_MS=1 -- "$CORR"
+need c6_cal_timeout "$PASS"; need c6_cal_timeout "FALLBACK .*timeout"
+# c7: one rank deviates -> fallback on all ranks (8 ranks, rank 5 deviates)
+# shellcheck disable=SC2086
+run c7_cal_disagree 8 4 $COMMON $OPT MV2_ODP_EXT_ADAPTIVE=calibrate MV2_ODP_EXT_CAL_INJECT_RANK=5 -- "$CORR"
+need c7_cal_disagree "$PASS"; need c7_cal_disagree "FALLBACK .*disagree"
+# s1-s3: repeated calibration starts (threshold stability)
+for i in 1 2 3; do
+    # shellcheck disable=SC2086
+    run "s${i}_cal_optimal" 2 1 $COMMON $OPT MV2_ODP_EXT_ADAPTIVE=calibrate -- "$OUT/bin/mpi_odp_check"
+    need "s${i}_cal_optimal" "MV2_ODP_EXT_E2: threshold [0-9]+ bytes"
+done
+echo "===== calibration summary ====="
+grep -h "MV2_ODP_EXT_E2: threshold" "$OUT"/c2_*.txt "$OUT"/c3_*.txt "$OUT"/s?_*.txt | tee "$OUT/calibration_summary.txt"
+echo "===== DONE $(date) ====="
+echo "Results folder: $OUT"
