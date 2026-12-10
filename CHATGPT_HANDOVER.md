@@ -163,3 +163,5 @@ python -I analysis/plot.py
 **J2 (D-063):** prepared, NOT submitted; `reports/ext_design/E2_J2_PLAN.md`. Needs the student's approval; check node availability first.
 
 **15:20 (D-064):** 4 h left. J2 (script 41) and small J3 (script 44) ready, not submitted; each needs approval.
+
+**15:50 (D-065):** max 4 nodes; J1 and A2 cancelled; J2/J3 approved, not yet submitted (nodes busy).

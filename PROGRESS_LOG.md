@@ -521,3 +521,6 @@ Newest entries at the bottom. Never delete old entries.
 
 ## 2026-12-10 15:20 - Time ledger and small J3
 - Student reports 4 h remaining (this replaces the 12-14 h estimate). Planned: J2 about 0.5 h, small J3 about 0.5 h, analysis 0.75 h, report and slides 1 h, buffer 1.25 h. J2 and small J3 prepared, not submitted; 35665 and 35615 queued.
+
+## 2026-12-10 15:50 - Cancellations; J2/J3 waiting for nodes
+- 35665 and 35615 cancelled and verified. Requested pairs busy (35933, 30 min walltime); nothing submitted.

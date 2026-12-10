@@ -206,8 +206,8 @@ eligible pair.
 \end{itemize}
 
 \section{Limitations and Conclusion}
-Applications were measured at 64 ranks, not the paper's 128; the 128-rank runs did not get nodes and are not
-reported. 256 ranks exceed the cluster, and the paper's AWP-ODC code is unavailable. Optimal and Explicit-ODP
+Applications were measured at 64 ranks, not the paper's 128; the 128-rank runs need seven nodes, never obtained
+them, and were withdrawn under a four-node limit. 256 ranks exceed the cluster, and the paper's AWP-ODC code is unavailable. Optimal and Explicit-ODP
 are our reading of the paper's text. E2 measures one process pair in an idle network, cannot recover from a
 hang inside a measurement block, and assumes identical settings on all ranks; online adaptation is future
 work. Implicit ODP removes the registration cache and pinned application memory on this cluster, but its

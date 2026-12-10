@@ -527,3 +527,8 @@ Named variant tokens (job 11 / `lib_npb_run.sh`); the paper-faithful scheme is a
 
 ## D-064 - Small J3 prepared, NOT submitted; 4 h left (2026-12-10 15:20)
 - Student: 4 h remaining, finish existing work. `cluster_scripts/44_ext_e2_j3min_ft_is.pbs`: NPB class B FT and IS, 32 ranks, pin/optimal/calibrate, 3 repetitions, compute02+04; independent of J2. Script 42 is not used. A3 and A4 are left out; A2 stays queued.
+
+## D-065 - Four-node limit; J1 35665 and A2 35615 cancelled (2026-12-10 15:49)
+- Student's permanent rule: at most 4 compute nodes allocated to project experiments at once.
+- Both cancelled on the student's authorisation (ownership checked in the wrapper audit log; verified gone). A2/A3/A4 (7 nodes) are therefore dropped and reported as not run.
+- J2 and J3 approved on compute01+03 and compute02+04; not submitted yet because job 35933 (not ours) took compute01, 02, 04 at 15:47.
